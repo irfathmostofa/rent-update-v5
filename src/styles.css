@@ -51,6 +51,12 @@ html.dark body {
   background: var(--bg-primary);
   color: var(--text-primary);
 }
+html.dark .value,
+html.dark p,
+html.dark h4,
+html.dark label {
+  color: #e2e4ec;
+}
 
 /* ---- Cards / panels / forms with hardcoded white backgrounds ---- */
 html.dark .property-card,
@@ -95,7 +101,7 @@ html.dark input,
 html.dark select,
 html.dark textarea {
   background: var(--bg-secondary);
-  color: var(--text-primary);
+  color: #d1d5d9;
   border-color: var(--border-color);
 }
 
@@ -128,10 +134,14 @@ html.dark .badge,
 html.dark .tag,
 html.dark .chip,
 html.dark .badge-secondary {
-  background: var(--border-color);
+  background: #0b1220;
   color: var(--text-primary);
 }
-
+html.dark .chip-active {
+  background: var(--accent-color);
+  color: white;
+  border-color: var(--accent-color);
+}
 /* ---- Hardcoded dark text (#111827 / #374151 / #1f2937 / #4b5563) ---- */
 html.dark .form-section h4,
 html.dark .card-form label,
@@ -2752,6 +2762,7 @@ button {
   gap: 6px;
   padding: 4px 12px;
   background: #e5e7eb;
+  color: #374151;
   border-radius: 12px;
   font-size: 12px;
   font-weight: 600;
@@ -2892,7 +2903,7 @@ button {
 .room-details strong {
   margin-bottom: 8px;
   font-size: 13px;
-  color: #374151;
+  color: #667183;
 }
 
 .rental-details p,
