@@ -249,7 +249,7 @@ export default function DashboardLayout() {
                     </span>
                   </div>
                 </div>
-                <div className="dropdown-divider"></div>
+                {/* <div className="dropdown-divider"></div>
                 <button
                   className="dropdown-item"
                   onClick={() => navigate("/dashboard/profile")}
@@ -263,7 +263,7 @@ export default function DashboardLayout() {
                 >
                   <Settings size={16} />
                   Settings
-                </button>
+                </button> */}
                 <div className="dropdown-divider"></div>
                 <button
                   className="dropdown-item signout"
