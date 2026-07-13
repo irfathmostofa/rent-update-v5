@@ -762,13 +762,16 @@ function ReminderSenderModal({
         invoice_id: row.invoice_id,
         template_id: ownerOverdueTemplate?.id ?? null,
         channel: "whatsapp",
-        recipient_phone: `+88` + row.phone_number,
+        recipient_phone: row.phone_number,
         final_message: message,
         status: "sent",
       });
       if (error) throw error;
 
-      window.open(buildWhatsAppLink(row.phone_number, message), "_blank");
+      window.open(
+        buildWhatsAppLink(`+88` + row.phone_number, message),
+        "_blank",
+      );
       setSuccess(`Reminder sent to ${row.tenant_name} via WhatsApp.`);
       setTimeout(() => {
         onDataChanged?.();
