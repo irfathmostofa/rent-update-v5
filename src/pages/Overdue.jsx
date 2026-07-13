@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import Modal from "../components/Modal";
 import {
   AlertTriangle,
   Send,
@@ -17,7 +18,16 @@ import {
   RefreshCw,
   CheckCircle,
   Users,
+  CreditCard,
+  User,
+  Building2,
+  Loader2,
 } from "lucide-react";
+import {
+  BANGLA_DEFAULT_TEMPLATES,
+  renderTemplate,
+  buildWhatsAppLink,
+} from "../lib/messageTemplates";
 
 export default function Overdue() {
   const { user, isSuperAdmin } = useAuth();
@@ -27,12 +37,47 @@ export default function Overdue() {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterDays, setFilterDays] = useState("all");
   const [showFilters, setShowFilters] = useState(false);
-  const [expandedRow, setExpandedRow] = useState(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Payment Modal
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedRow, setSelectedRow] = useState(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("cash");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [modalError, setModalError] = useState("");
+
+  // Reminder Modal
+  const [showReminderModal, setShowReminderModal] = useState(false);
+  const [selectedReminderRow, setSelectedReminderRow] = useState(null);
+  const [sendingId, setSendingId] = useState(null);
+  const [ownerOverdueTemplate, setOwnerOverdueTemplate] = useState(null);
+  const [reminderError, setReminderError] = useState("");
+  const [reminderSuccess, setReminderSuccess] = useState("");
+
   const navigate = useNavigate();
 
   useEffect(() => {
     loadOverdue();
+    loadTemplate();
   }, [user, isSuperAdmin]);
+
+  // Load owner's overdue template
+  async function loadTemplate() {
+    try {
+      const { data: template } = await supabase
+        .from("message_templates")
+        .select("id, content")
+        .eq("owner_id", user.id)
+        .eq("template_type", "overdue")
+        .maybeSingle();
+
+      setOwnerOverdueTemplate(template || null);
+    } catch (error) {
+      console.error("Error loading template:", error);
+    }
+  }
 
   // FIX: same pattern as the dashboard — cottage rentals link via
   // cottage_room_id, not property_id, so we have to walk both paths to
@@ -79,6 +124,7 @@ export default function Overdue() {
 
   async function loadOverdue() {
     setLoading(true);
+    setError("");
     try {
       let query = supabase
         .from("overdue_invoices")
@@ -108,6 +154,7 @@ export default function Overdue() {
       setFilteredRows(data ?? []);
     } catch (error) {
       console.error("Error loading overdue:", error);
+      setError("Failed to load overdue invoices");
     } finally {
       setLoading(false);
     }
@@ -123,7 +170,8 @@ export default function Overdue() {
       filtered = filtered.filter(
         (r) =>
           r.tenant_name?.toLowerCase().includes(term) ||
-          r.phone_number?.includes(term),
+          r.phone_number?.includes(term) ||
+          r.property_name?.toLowerCase().includes(term),
       );
     }
 
@@ -146,19 +194,6 @@ export default function Overdue() {
 
     setFilteredRows(filtered);
   }, [rows, searchTerm, filterDays]);
-
-  function handleSendReminder(row) {
-    navigate("/dashboard/messages", {
-      state: {
-        invoiceId: row.invoice_id,
-        rentalId: row.rental_id,
-        phone: row.phone_number,
-        tenantName: row.tenant_name,
-        amount: row.amount_due,
-        dueDate: row.due_date,
-      },
-    });
-  }
 
   function getSeverity(days) {
     if (days <= 7) return { label: "Mild", color: "#f59e0b", bg: "#fef3c7" };
@@ -184,6 +219,151 @@ export default function Overdue() {
     uniqueTenants: [...new Set(filteredRows.map((r) => r.tenant_name))].length,
   };
 
+  // Helper to format currency
+  function formatCurrency(amount) {
+    return `৳${amount?.toLocaleString() || 0}`;
+  }
+
+  // Open payment modal
+  function openPaymentModal(row) {
+    setSelectedRow(row);
+    setPayAmount(String(row.amount_due));
+    setPayMethod("cash");
+    setModalError("");
+    setShowPaymentModal(true);
+  }
+
+  // Handle payment recording
+  async function handleRecordPayment() {
+    if (!selectedRow) return;
+
+    setModalError("");
+    setIsSubmitting(true);
+
+    if (!payAmount || parseFloat(payAmount) <= 0) {
+      setModalError("Please enter a valid payment amount");
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (parseFloat(payAmount) > Number(selectedRow.amount_due)) {
+      setModalError(
+        `Payment amount cannot exceed the invoice amount of ${formatCurrency(selectedRow.amount_due)}`,
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    try {
+      // Record the payment
+      const { error } = await supabase.from("payments").insert({
+        invoice_id: selectedRow.invoice_id,
+        amount_paid: parseFloat(payAmount),
+        payment_method: payMethod,
+        note: `Payment for overdue invoice ${selectedRow.invoice_id.slice(0, 8)}`,
+      });
+
+      if (error) throw error;
+
+      // Check if invoice is fully paid
+      const { data: payments } = await supabase
+        .from("payments")
+        .select("amount_paid")
+        .eq("invoice_id", selectedRow.invoice_id);
+
+      const totalPaid =
+        payments?.reduce((sum, p) => sum + Number(p.amount_paid), 0) || 0;
+
+      if (totalPaid >= Number(selectedRow.amount_due)) {
+        await supabase
+          .from("invoices")
+          .update({ is_paid: true })
+          .eq("id", selectedRow.invoice_id);
+        setSuccess("Invoice fully paid! 🎉");
+      } else {
+        setSuccess(
+          `Payment recorded. Remaining: ${formatCurrency(Number(selectedRow.amount_due) - totalPaid)}`,
+        );
+      }
+
+      // Close modal and refresh
+      setShowPaymentModal(false);
+      setSelectedRow(null);
+      setPayAmount("");
+      setModalError("");
+      setIsSubmitting(false);
+
+      await loadOverdue();
+
+      // Show success message briefly
+      setTimeout(() => setSuccess(""), 5000);
+    } catch (error) {
+      setModalError(error.message);
+      setIsSubmitting(false);
+    }
+  }
+
+  // Open reminder modal
+  function openReminderModal(row) {
+    setSelectedReminderRow(row);
+    setReminderError("");
+    setReminderSuccess("");
+    setShowReminderModal(true);
+  }
+
+  // Send reminder
+  async function sendReminder() {
+    if (!selectedReminderRow) return;
+
+    setSendingId(selectedReminderRow.invoice_id);
+    setReminderError("");
+    setReminderSuccess("");
+
+    try {
+      const templateContent =
+        ownerOverdueTemplate?.content ?? BANGLA_DEFAULT_TEMPLATES.overdue;
+
+      const message = renderTemplate(templateContent, {
+        tenant_name: selectedReminderRow.tenant_name,
+        amount: selectedReminderRow.amount_due,
+        due_date: selectedReminderRow.due_date,
+        days_overdue: selectedReminderRow.days_overdue,
+      });
+
+      const { error } = await supabase.from("message_logs").insert({
+        rental_id: selectedReminderRow.rental_id,
+        invoice_id: selectedReminderRow.invoice_id,
+        template_id: ownerOverdueTemplate?.id ?? null,
+        channel: "whatsapp",
+        recipient_phone: selectedReminderRow.phone_number,
+        final_message: message,
+        status: "sent",
+      });
+
+      if (error) throw error;
+
+      window.open(
+        buildWhatsAppLink(selectedReminderRow.phone_number, message),
+        "_blank",
+      );
+
+      setReminderSuccess(
+        `Reminder sent to ${selectedReminderRow.tenant_name} via WhatsApp.`,
+      );
+
+      // Close modal after delay
+      setTimeout(() => {
+        setShowReminderModal(false);
+        setSelectedReminderRow(null);
+        setReminderSuccess("");
+      }, 2000);
+    } catch (err) {
+      setReminderError(err.message);
+    } finally {
+      setSendingId(null);
+    }
+  }
+
   if (loading) {
     return (
       <div className="loading-container">
@@ -201,7 +381,7 @@ export default function Overdue() {
           <p className="subtitle">Track and manage overdue payments</p>
         </div>
         <div className="header-actions">
-          <button className="btn-refresh" onClick={loadOverdue}>
+          <button className="btn-primary" onClick={loadOverdue}>
             <RefreshCw size={18} />
             Refresh
           </button>
@@ -225,7 +405,7 @@ export default function Overdue() {
           </div>
           <div className="summary-info">
             <span className="summary-value">
-              ৳{summary.totalAmount.toLocaleString()}
+              {formatCurrency(summary.totalAmount)}
             </span>
             <span className="summary-label">Total Amount Due</span>
           </div>
@@ -256,7 +436,7 @@ export default function Overdue() {
           <Search size={20} className="search-icon" />
           <input
             type="text"
-            placeholder="Search by tenant or phone..."
+            placeholder="Search by tenant, phone, or property..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -323,88 +503,641 @@ export default function Overdue() {
         </div>
       )}
 
-      {/* Overdue List */}
+      {/* Error/Success Messages */}
+      {error && <div className="error-message">{error}</div>}
+      {success && <div className="success-message">{success}</div>}
+
+      {/* Overdue Table */}
       {filteredRows.length === 0 ? (
-        <div className="empty-state">
-          <CheckCircle size={48} color="#22c55e" />
+        <div className="table-empty-state">
+          <CheckCircle size={48} style={{ marginBottom: 10, opacity: 0.5 }} />
           <h3>No Overdue Invoices 🎉</h3>
           <p>All invoices are paid up to date!</p>
         </div>
       ) : (
-        <div className="overdue-list">
-          {filteredRows.map((row) => {
-            const severity = getSeverity(row.days_overdue);
-            const isExpanded = expandedRow === row.invoice_id;
+        <div className="table-card">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Tenant</th>
+                <th>Property</th>
+                <th>Amount Due</th>
+                <th>Due Date</th>
+                <th>Days Overdue</th>
+                <th>Severity</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRows.map((row) => {
+                const severity = getSeverity(row.days_overdue);
 
-            return (
-              <div
-                className={`overdue-card ${isExpanded ? "expanded" : ""}`}
-                key={row.invoice_id}
-                style={{ borderLeftColor: severity.color }}
-              >
-                <div className="overdue-card-header">
-                  <div className="tenant-info">
-                    <div className="tenant-avatar">
-                      {row.tenant_name?.charAt(0) || "T"}
-                    </div>
-                    <div>
-                      <strong className="tenant-name">{row.tenant_name}</strong>
-                      <div className="tenant-phone">
-                        <Phone size={12} />
-                        <span>{row.phone_number}</span>
+                return (
+                  <tr key={row.invoice_id}>
+                    <td className="cell-title" data-label="Tenant">
+                      <div className="cell-primary">
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "8px",
+                          }}
+                        >
+                          <User
+                            size={16}
+                            style={{ color: "var(--text-secondary)" }}
+                          />
+                          {row.tenant_name}
+                        </div>
+                        <div
+                          className="cell-muted"
+                          style={{ fontSize: "12px", marginTop: "2px" }}
+                        >
+                          <Phone
+                            size={12}
+                            style={{ display: "inline", marginRight: "4px" }}
+                          />
+                          {row.phone_number}
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                  <div className="overdue-badges">
-                    <div
-                      className="severity-badge"
-                      style={{
-                        backgroundColor: severity.bg,
-                        color: severity.color,
-                      }}
-                    >
-                      <AlertTriangle size={12} />
-                      {severity.label}
-                    </div>
-                    <div className="days-badge">
-                      <Clock size={12} />
-                      {row.days_overdue} days overdue
-                    </div>
-                  </div>
-                </div>
-
-                <div className="overdue-card-body">
-                  <div className="amount-info">
-                    <div className="amount-item">
-                      <span className="label">Amount Due</span>
-                      <span className="value">
-                        ৳{Number(row.amount_due).toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="amount-item">
-                      <span className="label">Due Date</span>
-                      <span className="value">
-                        <Calendar size={14} />
+                    </td>
+                    <td data-label="Property">
+                      <div>
+                        <Building2
+                          size={14}
+                          style={{ display: "inline", marginRight: "4px" }}
+                        />
+                        {row.property_name || "N/A"}
+                      </div>
+                      <div className="cell-muted" style={{ fontSize: "12px" }}>
+                        {row.property_type === 1 ? "Apartment" : "Cottage"}
+                      </div>
+                    </td>
+                    <td data-label="Amount Due">
+                      <strong
+                        style={{ fontSize: "16px", color: "var(--danger)" }}
+                      >
+                        {formatCurrency(row.amount_due)}
+                      </strong>
+                    </td>
+                    <td data-label="Due Date">
+                      <div>
+                        <Calendar
+                          size={14}
+                          style={{ display: "inline", marginRight: "4px" }}
+                        />
                         {row.due_date}
+                      </div>
+                    </td>
+                    <td data-label="Days Overdue">
+                      <span
+                        style={{
+                          fontWeight: "bold",
+                          color:
+                            row.days_overdue > 30
+                              ? "var(--danger)"
+                              : "var(--warning)",
+                        }}
+                      >
+                        {row.days_overdue} days
                       </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="overdue-card-footer">
-                  <button
-                    className="btn-send-reminder"
-                    onClick={() => handleSendReminder(row)}
-                  >
-                    <Send size={16} />
-                    Send Reminder
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                    </td>
+                    <td data-label="Severity">
+                      <span
+                        className="badge-pill"
+                        style={{
+                          backgroundColor: severity.bg,
+                          color: severity.color,
+                        }}
+                      >
+                        <AlertTriangle size={12} />
+                        {severity.label}
+                      </span>
+                    </td>
+                    <td className="cell-actions-wrap" data-label="Actions">
+                      <div className="cell-actions">
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => openPaymentModal(row)}
+                          aria-label="Record Payment"
+                          title="Record Payment"
+                          style={{ color: "var(--success)" }}
+                        >
+                          <CreditCard size={16} />
+                        </button>
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => openReminderModal(row)}
+                          aria-label="Send Reminder"
+                          title="Send Reminder"
+                          style={{ color: "var(--accent-color)" }}
+                        >
+                          <Send size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
+
+      {/* Payment Modal */}
+      <Modal
+        open={showPaymentModal}
+        onClose={() => {
+          setShowPaymentModal(false);
+          setSelectedRow(null);
+          setPayAmount("");
+          setModalError("");
+          setIsSubmitting(false);
+        }}
+        title="Record Payment"
+        subtitle={
+          selectedRow ? `Overdue invoice for ${selectedRow.tenant_name}` : ""
+        }
+        size="md"
+        footer={
+          <div
+            style={{
+              display: "flex",
+              gap: "12px",
+              width: "100%",
+              justifyContent: "flex-end",
+            }}
+          >
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setShowPaymentModal(false);
+                setSelectedRow(null);
+                setPayAmount("");
+                setModalError("");
+                setIsSubmitting(false);
+              }}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={handleRecordPayment}
+              disabled={
+                isSubmitting || !payAmount || parseFloat(payAmount) <= 0
+              }
+            >
+              {isSubmitting ? "Processing..." : "Record Payment"}
+            </button>
+          </div>
+        }
+      >
+        {selectedRow && (
+          <div className="payment-form-modal">
+            {modalError && <div className="error-message">{modalError}</div>}
+
+            <div
+              className="payment-details-summary"
+              style={{
+                marginBottom: "20px",
+                padding: "16px",
+                background: "var(--bg-primary)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-color)",
+              }}
+            >
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Tenant
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  {selectedRow.tenant_name}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Property
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  {selectedRow.property_name || "N/A"}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Amount Due
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ color: "var(--danger)", fontWeight: "bold" }}
+                >
+                  {formatCurrency(selectedRow.amount_due)}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Days Overdue
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  {selectedRow.days_overdue} days
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Due Date
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  <Calendar
+                    size={14}
+                    style={{ display: "inline", marginRight: "4px" }}
+                  />
+                  {selectedRow.due_date}
+                </span>
+              </div>
+            </div>
+
+            <div className="payment-form-fields">
+              <div className="form-group" style={{ marginBottom: "16px" }}>
+                <label
+                  style={{
+                    display: "block",
+                    marginBottom: "8px",
+                    fontWeight: "500",
+                  }}
+                >
+                  Payment Amount *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max={selectedRow.amount_due}
+                  step="1"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  placeholder="Enter amount"
+                  className="customInput"
+                  style={{ width: "100%" }}
+                  disabled={isSubmitting}
+                />
+                <small
+                  style={{
+                    display: "block",
+                    marginTop: "4px",
+                    color: "var(--text-secondary)",
+                    fontSize: "12px",
+                  }}
+                >
+                  Max: {formatCurrency(selectedRow.amount_due)}
+                </small>
+              </div>
+
+              <div className="form-group">
+                <label
+                  style={{
+                    display: "block",
+                    marginBottom: "8px",
+                    fontWeight: "500",
+                  }}
+                >
+                  Payment Method *
+                </label>
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="customInput"
+                  style={{ width: "100%" }}
+                  disabled={isSubmitting}
+                >
+                  <option value="cash">💵 Cash</option>
+                  <option value="bkash">📱 bKash</option>
+                  <option value="nagad">📱 Nagad</option>
+                  <option value="bank">🏦 Bank Transfer</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Reminder Modal - Using the same pattern as QuickActions */}
+      <Modal
+        open={showReminderModal}
+        onClose={() => {
+          setShowReminderModal(false);
+          setSelectedReminderRow(null);
+          setReminderError("");
+          setReminderSuccess("");
+        }}
+        title="Send Reminder"
+        subtitle={
+          selectedReminderRow
+            ? `Bangla WhatsApp reminder for ${selectedReminderRow.tenant_name}`
+            : ""
+        }
+        size="sm"
+        footer={
+          selectedReminderRow ? (
+            <div
+              style={{
+                display: "flex",
+                gap: "12px",
+                width: "100%",
+                justifyContent: "flex-end",
+              }}
+            >
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  setShowReminderModal(false);
+                  setSelectedReminderRow(null);
+                  setReminderError("");
+                  setReminderSuccess("");
+                }}
+                disabled={sendingId === selectedReminderRow.invoice_id}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn-whatsapp"
+                onClick={sendReminder}
+                disabled={sendingId === selectedReminderRow.invoice_id}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
+                {sendingId === selectedReminderRow.invoice_id ? (
+                  <Loader2 size={16} className="spin" />
+                ) : (
+                  <Send size={16} />
+                )}
+                {sendingId === selectedReminderRow.invoice_id
+                  ? "Sending..."
+                  : "Send via WhatsApp"}
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {selectedReminderRow && (
+          <div>
+            {reminderError && <p className="error-text">{reminderError}</p>}
+            {reminderSuccess && (
+              <p
+                className="success-text"
+                style={{ display: "flex", gap: "6px" }}
+              >
+                <CheckCircle size={16} /> {reminderSuccess}
+              </p>
+            )}
+
+            <div
+              className="payment-details-summary"
+              style={{
+                marginBottom: "20px",
+                padding: "16px",
+                background: "var(--bg-primary)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-color)",
+              }}
+            >
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Tenant
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  {selectedReminderRow.tenant_name}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Phone
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  <Phone
+                    size={14}
+                    style={{ display: "inline", marginRight: "4px" }}
+                  />
+                  {selectedReminderRow.phone_number}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Amount Due
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ color: "var(--danger)", fontWeight: "bold" }}
+                >
+                  {formatCurrency(selectedReminderRow.amount_due)}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Days Overdue
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  {selectedReminderRow.days_overdue} days
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Due Date
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  <Calendar
+                    size={14}
+                    style={{ display: "inline", marginRight: "4px" }}
+                  />
+                  {selectedReminderRow.due_date}
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: "12px",
+                background: "var(--bg-primary)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-color)",
+                fontSize: "14px",
+                lineHeight: "1.7",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: "500",
+                  marginBottom: "8px",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                Preview Message:
+              </p>
+              <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                {renderTemplate(
+                  ownerOverdueTemplate?.content ??
+                    BANGLA_DEFAULT_TEMPLATES.overdue,
+                  {
+                    tenant_name: selectedReminderRow.tenant_name,
+                    amount: selectedReminderRow.amount_due,
+                    due_date: selectedReminderRow.due_date,
+                    days_overdue: selectedReminderRow.days_overdue,
+                  },
+                )}
+              </div>
+            </div>
+
+            <p
+              style={{
+                marginTop: "12px",
+                fontSize: "12px",
+                color: "var(--text-secondary)",
+                display: "flex",
+                alignItems: "center",
+                gap: "4px",
+              }}
+            >
+              <AlertTriangle size={14} />
+              This will open WhatsApp with the pre-filled message
+            </p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

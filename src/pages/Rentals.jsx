@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useToast } from "../context/ToastContext";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
 import Modal from "../components/Modal";
@@ -10,6 +8,7 @@ import {
   Plus,
   Edit,
   Trash2,
+  Eye,
   Users,
   Home,
   Building2,
@@ -25,29 +24,21 @@ import {
   Mail,
   Key,
   User,
-  Eye,
-  Briefcase,
-  GraduationCap,
-  Building,
-  UserCog,
-  PhoneCall,
-  AlertCircle,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 export default function Rentals() {
   const { user, isSuperAdmin } = useAuth();
-  const toast = useToast();
-  const navigate = useNavigate();
   const [rentals, setRentals] = useState([]);
   const [filteredRentals, setFilteredRentals] = useState([]);
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [editingRental, setEditingRental] = useState(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [expandedRental, setExpandedRental] = useState(null);
-
+  const [viewingRental, setViewingRental] = useState(null);
+  const navigate = useNavigate();
   // Filters
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
@@ -55,34 +46,16 @@ export default function Rentals() {
   const [showFilters, setShowFilters] = useState(false);
   const [propertyOptions, setPropertyOptions] = useState([]);
 
-  // Tenant Types
-  const [tenantTypes, setTenantTypes] = useState([]);
-
-  // Form fields - Tenant Information
+  // Form fields
   const [tenantName, setTenantName] = useState("");
   const [tenantPhone, setTenantPhone] = useState("");
   const [tenantEmail, setTenantEmail] = useState("");
   const [tenantNid, setTenantNid] = useState("");
-  const [tenantTypeId, setTenantTypeId] = useState("");
-  const [occupation, setOccupation] = useState("");
-
-  // Student fields
-  const [studentDepartment, setStudentDepartment] = useState("");
-  const [studentIdNumber, setStudentIdNumber] = useState("");
-
-  // Job holder fields
-  const [companyName, setCompanyName] = useState("");
-  const [designation, setDesignation] = useState("");
-
-  // Emergency contact
-  const [emergencyContactName, setEmergencyContactName] = useState("");
-  const [emergencyContactPhone, setEmergencyContactPhone] = useState("");
-
-  // Form fields - Rental Details
   const [propertyId, setPropertyId] = useState("");
   const [cottageRoomId, setCottageRoomId] = useState("");
   const [seatsBooked, setSeatsBooked] = useState(1);
   const [monthlyRent, setMonthlyRent] = useState("");
+  const [statusOptions, setStatusOptions] = useState("");
   const [startDate, setStartDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -91,25 +64,21 @@ export default function Rentals() {
   const selectedProperty = properties.find((p) => p.id === propertyId);
 
   // Status options
-  const statusOptions = [
-    { id: 1, label: "Active", color: "#22c55e", bg: "#dcfce7" },
-    { id: 2, label: "Closed", color: "#6b7280", bg: "#f3f4f6" },
-    { id: 3, label: "Notice Period", color: "#f59e0b", bg: "#fef3c7" },
-  ];
+  async function fetchStatusOptions() {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.from("rental_status").select("*");
+      setStatusOptions(data);
+    } catch (error) {}
+  }
+  useEffect(() => {
+    fetchStatusOptions();
+  }, []);
 
   async function loadData() {
     setLoading(true);
     try {
-      // Load tenant types
-      const { data: tenantTypesData, error: tenantTypesError } = await supabase
-        .from("tenant_types")
-        .select("*")
-        .order("name");
-
-      if (tenantTypesError) throw tenantTypesError;
-      setTenantTypes(tenantTypesData ?? []);
-
-      // Load properties
+      // Load properties first
       const { data: propertyRows, error: propertyError } = await supabase
         .from("properties")
         .select("*, apartment_details(*), cottage_rooms(*)");
@@ -126,6 +95,9 @@ export default function Rentals() {
       setPropertyOptions(options);
 
       // Load rentals with all related data
+      // NOTE: cottage_rooms here also pulls property_id so we can match
+      // cottage rentals back to their parent property (rentals.property_id
+      // is left null for cottage bookings — see filter fix below).
       const { data: rentalRows, error: rentalError } = await supabase
         .from("rentals")
         .select(
@@ -191,17 +163,6 @@ export default function Rentals() {
     loadData();
   }, []);
 
-  // The mobile FAB dispatches this event when the user taps "New Rental"
-  useEffect(() => {
-    function handleOpenAddRental() {
-      resetForm();
-      setShowModal(true);
-    }
-    window.addEventListener("openAddRental", handleOpenAddRental);
-    return () =>
-      window.removeEventListener("openAddRental", handleOpenAddRental);
-  }, []);
-
   // Apply filters
   useEffect(() => {
     let filtered = [...rentals];
@@ -224,6 +185,9 @@ export default function Rentals() {
     }
 
     // Property filter
+    // FIX: cottage rentals have rental.property_id === null (they link via
+    // cottage_room_id instead), so comparing r.property_id directly always
+    // missed cottage rentals. Match on the room's own property_id too.
     if (filterProperty !== "all") {
       filtered = filtered.filter(
         (r) =>
@@ -255,7 +219,9 @@ export default function Rentals() {
     }
   }
 
-  // Live seat math for a cottage room
+  // Live seat math for a cottage room: how many seats are currently booked
+  // by ACTIVE rentals (status_id === 1), optionally excluding one rental
+  // (used while editing, so a rental doesn't "block" its own seats).
   function getRoomBookedSeats(roomId, excludeRentalId = null) {
     return rentals
       .filter(
@@ -279,14 +245,6 @@ export default function Rentals() {
     setTenantPhone("");
     setTenantEmail("");
     setTenantNid("");
-    setTenantTypeId("");
-    setOccupation("");
-    setStudentDepartment("");
-    setStudentIdNumber("");
-    setCompanyName("");
-    setDesignation("");
-    setEmergencyContactName("");
-    setEmergencyContactPhone("");
     setPropertyId("");
     setCottageRoomId("");
     setSeatsBooked(1);
@@ -300,19 +258,10 @@ export default function Rentals() {
   // Handle edit
   async function handleEdit(rental) {
     setEditingRental(rental);
-    const tenant = rental.tenants;
-    setTenantName(tenant?.full_name || "");
-    setTenantPhone(tenant?.phone_number || "");
-    setTenantEmail(tenant?.email || "");
-    setTenantNid(tenant?.nid_number || "");
-    setTenantTypeId(tenant?.tenant_type_id || "");
-    setOccupation(tenant?.occupation || "");
-    setStudentDepartment(tenant?.student_department || "");
-    setStudentIdNumber(tenant?.student_id_number || "");
-    setCompanyName(tenant?.company_name || "");
-    setDesignation(tenant?.designation || "");
-    setEmergencyContactName(tenant?.emergency_contact_name || "");
-    setEmergencyContactPhone(tenant?.emergency_contact_phone || "");
+    setTenantName(rental.tenants?.full_name || "");
+    setTenantPhone(rental.tenants?.phone_number || "");
+    setTenantEmail(rental.tenants?.email || "");
+    setTenantNid(rental.tenants?.nid_number || "");
     setPropertyId(
       rental.property_id || rental.cottage_rooms?.property_id || "",
     );
@@ -321,7 +270,7 @@ export default function Rentals() {
     setMonthlyRent(rental.monthly_rent || "");
     setStartDate(rental.start_date || "");
     setDueDay(rental.due_day_of_month || 1);
-    setShowModal(true);
+    setShowForm(true);
   }
 
   // Handle delete
@@ -343,15 +292,14 @@ export default function Rentals() {
 
       if (error) throw error;
 
+      // Recompute the room's occupancy now that this rental's seats are gone
       if (rental?.cottage_room_id) {
         await updateCottageRoomOccupancy(rental.cottage_room_id);
       }
 
-      toast.success("Rental deleted");
       await loadData();
     } catch (error) {
       setError(error.message);
-      toast.error(error.message || "Could not delete this rental");
     }
   }
 
@@ -363,23 +311,24 @@ export default function Rentals() {
       const { error } = await supabase
         .from("rentals")
         .update({
-          status_id: 2,
+          status_id: 2, // Closed
           end_date: new Date().toISOString().split("T")[0],
         })
         .eq("id", rentalId);
 
       if (error) throw error;
 
+      // FIX: don't force is_occupied to false outright — a room can have
+      // multiple tenants sharing seats. Recompute from the remaining
+      // active rentals so other tenants in the same room aren't affected.
       const rental = rentals.find((r) => r.id === rentalId);
       if (rental?.cottage_room_id) {
         await updateCottageRoomOccupancy(rental.cottage_room_id);
       }
 
-      toast.success("Rental ended");
       await loadData();
     } catch (error) {
       setError(error.message);
-      toast.error(error.message || "Could not end this rental");
     }
   }
 
@@ -392,7 +341,8 @@ export default function Rentals() {
       const isApartment = selectedProperty?.property_type_id === 1;
       const isEditing = !!editingRental;
 
-      // Guard against overbooking
+      // Guard against overbooking a cottage room (live check, not the
+      // stale is_occupied flag)
       if (!isApartment && cottageRoomId) {
         const room = selectedProperty?.cottage_rooms?.find(
           (r) => r.id === cottageRoomId,
@@ -410,7 +360,7 @@ export default function Rentals() {
         }
       }
 
-      // 1. Find or create tenant with ALL fields
+      // 1. Find or create tenant
       let { data: tenant } = await supabase
         .from("tenants")
         .select("*")
@@ -418,52 +368,20 @@ export default function Rentals() {
         .maybeSingle();
 
       if (!tenant) {
-        const tenantData = {
-          full_name: tenantName,
-          phone_number: tenantPhone,
-          email: tenantEmail || null,
-          nid_number: tenantNid || null,
-          tenant_type_id: tenantTypeId || null,
-          occupation: occupation || null,
-          student_department: studentDepartment || null,
-          student_id_number: studentIdNumber || null,
-          company_name: companyName || null,
-          designation: designation || null,
-          emergency_contact_name: emergencyContactName || null,
-          emergency_contact_phone: emergencyContactPhone || null,
-          owner_id: user.id,
-        };
-
         const { data: newTenant, error: tenantError } = await supabase
           .from("tenants")
-          .insert(tenantData)
+          .insert({
+            full_name: tenantName,
+            phone_number: tenantPhone,
+            email: tenantEmail || null,
+            nid_number: tenantNid || null,
+            owner_id: user.id,
+          })
           .select()
           .single();
 
         if (tenantError) throw tenantError;
         tenant = newTenant;
-      } else {
-        // Update existing tenant with any new information
-        const updateData = {
-          full_name: tenantName,
-          email: tenantEmail || null,
-          nid_number: tenantNid || null,
-          tenant_type_id: tenantTypeId || null,
-          occupation: occupation || null,
-          student_department: studentDepartment || null,
-          student_id_number: studentIdNumber || null,
-          company_name: companyName || null,
-          designation: designation || null,
-          emergency_contact_name: emergencyContactName || null,
-          emergency_contact_phone: emergencyContactPhone || null,
-        };
-
-        const { error: updateError } = await supabase
-          .from("tenants")
-          .update(updateData)
-          .eq("id", tenant.id);
-
-        if (updateError) throw updateError;
       }
 
       const rentalPayload = {
@@ -474,12 +392,13 @@ export default function Rentals() {
         monthly_rent: monthlyRent,
         start_date: startDate,
         due_day_of_month: dueDay,
-        status_id: 1,
+        status_id: 1, // Active
       };
 
       let rental;
 
       if (isEditing) {
+        // Update existing rental
         const { data, error: rentalError } = await supabase
           .from("rentals")
           .update(rentalPayload)
@@ -490,6 +409,8 @@ export default function Rentals() {
         if (rentalError) throw rentalError;
         rental = data;
 
+        // Recompute occupancy for the room now assigned (and the old one,
+        // in case the tenant was moved to a different room)
         if (!isApartment && cottageRoomId) {
           await updateCottageRoomOccupancy(cottageRoomId);
         }
@@ -500,6 +421,7 @@ export default function Rentals() {
           await updateCottageRoomOccupancy(editingRental.cottage_room_id);
         }
       } else {
+        // Create new rental
         const { data, error: rentalError } = await supabase
           .from("rentals")
           .insert(rentalPayload)
@@ -526,21 +448,18 @@ export default function Rentals() {
 
         if (invoiceError) throw invoiceError;
 
+        // Update cottage room occupancy based on actual bookings
         if (!isApartment && cottageRoomId) {
           await updateCottageRoomOccupancy(cottageRoomId);
         }
       }
 
       setSubmitting(false);
-      setShowModal(false);
-      toast.success(isEditing ? "Rental updated" : "Rental created");
+      setShowForm(false);
       resetForm();
       await loadData();
     } catch (error) {
       setError(error.message);
-      toast.error(
-        error.message || "Something went wrong while saving the rental",
-      );
       setSubmitting(false);
     }
   }
@@ -548,6 +467,7 @@ export default function Rentals() {
   // Helper function to update cottage room occupancy
   async function updateCottageRoomOccupancy(roomId) {
     try {
+      // 1. Get room capacity
       const { data: room, error: roomError } = await supabase
         .from("cottage_rooms")
         .select("seat_capacity")
@@ -556,17 +476,20 @@ export default function Rentals() {
 
       if (roomError) throw roomError;
 
+      // 2. Get total booked seats for this room from active rentals
       const { data: activeRentals, error: rentalError } = await supabase
         .from("rentals")
         .select("seats_booked")
         .eq("cottage_room_id", roomId)
-        .eq("status_id", 1);
+        .eq("status_id", 1); // Only active rentals
 
       if (rentalError) throw rentalError;
 
+      // 3. Calculate total booked seats
       const totalBookedSeats =
         activeRentals?.reduce((sum, r) => sum + (r.seats_booked || 0), 0) || 0;
 
+      // 4. Update is_occupied based on whether all seats are booked
       const isFullyOccupied = totalBookedSeats >= room.seat_capacity;
 
       const { error: updateError } = await supabase
@@ -590,11 +513,6 @@ export default function Rentals() {
     setFilterProperty("all");
   }
 
-  // Toggle expand
-  function toggleExpand(rentalId) {
-    setExpandedRental(expandedRental === rentalId ? null : rentalId);
-  }
-
   // Calculate total paid
   function getTotalPaid(rental) {
     return rental.payments?.reduce((sum, p) => sum + p.amount_paid, 0) || 0;
@@ -606,12 +524,6 @@ export default function Rentals() {
       rental.invoices?.reduce((sum, i) => sum + i.amount_due, 0) || 0;
     const totalPaid = getTotalPaid(rental);
     return totalInvoices - totalPaid;
-  }
-
-  // Get tenant type label
-  function getTenantTypeLabel(typeId) {
-    const type = tenantTypes.find((t) => t.id === typeId);
-    return type?.name || "Unknown";
   }
 
   return (
@@ -626,11 +538,11 @@ export default function Rentals() {
           className="btn-primary"
           onClick={() => {
             resetForm();
-            setShowModal(true);
+            setShowForm((s) => !s);
           }}
         >
-          <Plus size={20} />
-          New Rental
+          {showForm ? <X size={20} /> : <Plus size={20} />}
+          {showForm ? "Cancel" : "New Rental"}
         </button>
       </div>
 
@@ -708,504 +620,71 @@ export default function Rentals() {
         </div>
       )}
 
-      {/* Rentals Grid */}
-      {loading ? (
-        <div className="loading-container">
-          <div className="loader"></div>
-          <p>Loading rentals...</p>
-        </div>
-      ) : (
-        <div className="rentals-grid">
-          {filteredRentals.map((rental) => {
-            const statusInfo = getStatusInfo(rental.status_id);
-            const StatusIcon = getStatusIcon(rental.status_id);
-            const totalPaid = getTotalPaid(rental);
-            const outstanding = getOutstandingBalance(rental);
-            const tenant = rental.tenants;
-
-            return (
-              <div className="rental-card" key={rental.id}>
-                <div className="rental-card-header">
-                  <div className="tenant-info">
-                    <User size={16} />
-                    <strong>{tenant?.full_name}</strong>
-                    {tenant?.tenant_type_id && (
-                      <span className="tenant-type-badge">
-                        {getTenantTypeLabel(tenant.tenant_type_id)}
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className="rental-status"
-                    style={{
-                      backgroundColor: statusInfo.bg,
-                      padding: "4px 12px",
-                      borderRadius: "12px",
-                      color: statusInfo.color,
-                      fontWeight: 600,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      fontSize: "12px",
-                    }}
-                  >
-                    <StatusIcon size={14} />
-                    <span>{statusInfo.label}</span>
-                  </div>
-                </div>
-
-                <div className="rental-card-body">
-                  <div className="property-info">
-                    {rental.properties ? (
-                      <>
-                        <Building2 size={14} />
-                        <span>{rental.properties.name}</span>
-                        {rental.properties.city && (
-                          <span className="city">{rental.properties.city}</span>
-                        )}
-                      </>
-                    ) : (
-                      rental.cottage_rooms && (
-                        <>
-                          <Home size={14} />
-                          <span>Room {rental.cottage_rooms.room_number}</span>
-                        </>
-                      )
-                    )}
-                  </div>
-
-                  <div className="rental-stats">
-                    <div className="stat-item">
-                      <DollarSign size={14} />
-                      <span>৳{rental.monthly_rent?.toLocaleString()}/mo</span>
-                    </div>
-                    <div className="stat-item">
-                      <Calendar size={14} />
-                      <span>Started: {rental.start_date}</span>
-                    </div>
-                    {rental.seats_booked > 1 && (
-                      <div className="stat-item">
-                        <Users size={14} />
-                        <span>{rental.seats_booked} seats</span>
-                      </div>
-                    )}
-                    {rental.end_date && (
-                      <div className="stat-item">
-                        <XCircle size={14} />
-                        <span>Ended: {rental.end_date}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {tenant && (
-                    <div className="tenant-contact-info">
-                      <Phone size={12} />
-                      <span>{tenant.phone_number}</span>
-                      {tenant.email && (
-                        <>
-                          <Mail size={12} />
-                          <span>{tenant.email}</span>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="financial-summary">
-                    <div className="summary-item">
-                      <span className="label">Total Paid</span>
-                      <span className="value paid">
-                        ৳{totalPaid.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="summary-item">
-                      <span className="label">Outstanding</span>
-                      <span
-                        className={`value ${outstanding > 0 ? "outstanding" : "settled"}`}
-                      >
-                        {outstanding > 0
-                          ? `৳${outstanding.toLocaleString()}`
-                          : "Settled"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Expanded details */}
-                  {expandedRental === rental.id && (
-                    <div className="rental-expanded">
-                      <div className="tenant-details">
-                        <h5>Contact Details</h5>
-                        <p>
-                          <Phone size={14} /> {tenant?.phone_number}
-                        </p>
-                        {tenant?.email && (
-                          <p>
-                            <Mail size={14} /> {tenant.email}
-                          </p>
-                        )}
-                        {tenant?.nid_number && (
-                          <p>
-                            <Key size={14} /> NID: {tenant.nid_number}
-                          </p>
-                        )}
-                        {tenant?.tenant_type_id && (
-                          <p>
-                            <Users size={14} /> Type:{" "}
-                            {getTenantTypeLabel(tenant.tenant_type_id)}
-                          </p>
-                        )}
-                        {tenant?.occupation && (
-                          <p>
-                            <Briefcase size={14} /> Occupation:{" "}
-                            {tenant.occupation}
-                          </p>
-                        )}
-                        {tenant?.student_department && (
-                          <p>
-                            <GraduationCap size={14} /> Department:{" "}
-                            {tenant.student_department}
-                          </p>
-                        )}
-                        {tenant?.student_id_number && (
-                          <p>
-                            <User size={14} /> Student ID:{" "}
-                            {tenant.student_id_number}
-                          </p>
-                        )}
-                        {tenant?.company_name && (
-                          <p>
-                            <Building size={14} /> Company:{" "}
-                            {tenant.company_name}
-                          </p>
-                        )}
-                        {tenant?.designation && (
-                          <p>
-                            <UserCog size={14} /> Designation:{" "}
-                            {tenant.designation}
-                          </p>
-                        )}
-                        {tenant?.emergency_contact_name && (
-                          <p>
-                            <PhoneCall size={14} /> Emergency:{" "}
-                            {tenant.emergency_contact_name} (
-                            {tenant.emergency_contact_phone || "No phone"})
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="invoice-summary">
-                        <h5>Invoices</h5>
-                        {rental.invoices?.length > 0 ? (
-                          <div className="invoice-list">
-                            {rental.invoices.slice(0, 5).map((inv) => (
-                              <div key={inv.id} className="invoice-item">
-                                <span className="period">
-                                  {inv.period_start} to {inv.period_end}
-                                </span>
-                                <span className="amount">
-                                  ৳{inv.amount_due}
-                                </span>
-                                <span
-                                  className={`status ${inv.is_paid ? "paid" : "unpaid"}`}
-                                >
-                                  {inv.is_paid ? "Paid" : "Unpaid"}
-                                </span>
-                              </div>
-                            ))}
-                            {rental.invoices.length > 5 && (
-                              <span className="more">
-                                +{rental.invoices.length - 5} more
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="muted">No invoices yet</p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="rental-card-footer">
-                  <button
-                    className="btn-expand"
-                    onClick={() => toggleExpand(rental.id)}
-                  >
-                    {expandedRental === rental.id ? (
-                      <ChevronUp size={16} />
-                    ) : (
-                      <ChevronDown size={16} />
-                    )}
-                    {expandedRental === rental.id
-                      ? "Show Less"
-                      : "Show Details"}
-                  </button>
-                  <div className="rental-actions">
-                    <button
-                      className="btn-view"
-                      onClick={() =>
-                        navigate(`/dashboard/rentals/${rental.id}`)
-                      }
-                    >
-                      <Eye size={16} />
-                      Details
-                    </button>
-                    {rental.status_id === 1 && (
-                      <button
-                        className="btn-end"
-                        onClick={() => handleEndRental(rental.id)}
-                      >
-                        <XCircle size={16} />
-                        End Rental
-                      </button>
-                    )}
-                    <button
-                      className="btn-edit"
-                      onClick={() => handleEdit(rental)}
-                    >
-                      <Edit size={16} />
-                      Edit
-                    </button>
-                    <button
-                      className="btn-delete"
-                      onClick={() => handleDelete(rental.id)}
-                    >
-                      <Trash2 size={16} />
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          {filteredRentals.length === 0 && (
-            <div className="empty-state">
-              <Home size={48} />
-              <h3>No rentals found</h3>
-              <p>
-                {searchTerm ||
-                filterStatus !== "all" ||
-                filterProperty !== "all"
-                  ? "Try adjusting your filters"
-                  : "Create your first rental agreement"}
-              </p>
-              {(searchTerm ||
-                filterStatus !== "all" ||
-                filterProperty !== "all") && (
-                <button className="btn-secondary" onClick={clearFilters}>
-                  Clear Filters
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Modal */}
+      {/* Add / Edit Modal */}
       <Modal
-        isOpen={showModal}
+        open={showForm}
         onClose={() => {
-          setShowModal(false);
+          setShowForm(false);
           resetForm();
         }}
         title={editingRental ? "Edit Rental" : "New Rental"}
-        size="lg"
-        footer={
-          <>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                resetForm();
-                setShowModal(false);
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={submitting}
-              form="rental-form"
-            >
-              {submitting
-                ? "Saving..."
-                : editingRental
-                  ? "Update Rental"
-                  : "Create Rental"}
-            </button>
-          </>
+        subtitle={
+          editingRental
+            ? "Update this rental agreement"
+            : "Create a new rental agreement"
         }
+        size="lg"
       >
-        <form id="rental-form" onSubmit={handleSubmit} className="rental-form">
+        <form className="rental-form" onSubmit={handleSubmit}>
           {error && <p className="error-text">{error}</p>}
 
           <div className="form-grid">
             <div className="form-section">
               <h4>Tenant Information</h4>
-              <label>
-                Tenant Type
-                <select
-                  value={tenantTypeId}
-                  onChange={(e) => setTenantTypeId(e.target.value)}
-                  className="customInput"
-                >
-                  <option value="">Select tenant type</option>
-                  {tenantTypes.map((type) => (
-                    <option key={type.id} value={type.id}>
-                      {type.name.replace(/_/g, " ")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Full Name *
-                <input
-                  value={tenantName}
-                  onChange={(e) => setTenantName(e.target.value)}
-                  required
-                  placeholder="Enter tenant name"
-                  className="customInput"
-                />
-              </label>
-
-              <label>
-                Phone Number *
-                <input
-                  value={tenantPhone}
-                  onChange={(e) => setTenantPhone(e.target.value)}
-                  required
-                  placeholder="01XXXXXXXXX"
-                  className="customInput"
-                />
-              </label>
-
-              <label>
-                Email
-                <input
-                  type="email"
-                  value={tenantEmail}
-                  onChange={(e) => setTenantEmail(e.target.value)}
-                  placeholder="tenant@email.com"
-                  className="customInput"
-                />
-              </label>
-
-              <label>
-                NID Number
-                <input
-                  value={tenantNid}
-                  onChange={(e) => setTenantNid(e.target.value)}
-                  placeholder="NID number (optional)"
-                  className="customInput"
-                />
-              </label>
-
-              {tenantTypeId && (
-                <>
-                  {tenantTypes.find((t) => t.id === parseInt(tenantTypeId))
-                    ?.name === "student" && (
-                    <>
-                      <div className="grid-2">
-                        <label>
-                          Department
-                          <input
-                            value={studentDepartment}
-                            onChange={(e) =>
-                              setStudentDepartment(e.target.value)
-                            }
-                            placeholder="e.g., Computer Science"
-                            className="customInput"
-                          />
-                        </label>
-                        <label>
-                          Student ID
-                          <input
-                            value={studentIdNumber}
-                            onChange={(e) => setStudentIdNumber(e.target.value)}
-                            placeholder="Student ID number"
-                            className="customInput"
-                          />
-                        </label>
-                      </div>
-                    </>
-                  )}
-
-                  {tenantTypes.find((t) => t.id === parseInt(tenantTypeId))
-                    ?.name === "job_holder" && (
-                    <>
-                      {" "}
-                      <label>
-                        Occupation
-                        <input
-                          value={occupation}
-                          onChange={(e) => setOccupation(e.target.value)}
-                          placeholder="Enter occupation"
-                          className="customInput"
-                        />
-                      </label>
-                      <div className="grid-2">
-                        <label>
-                          Company Name
-                          <input
-                            value={companyName}
-                            onChange={(e) => setCompanyName(e.target.value)}
-                            placeholder="Company name"
-                            className="customInput"
-                          />
-                        </label>
-                        <label>
-                          Designation
-                          <input
-                            value={designation}
-                            onChange={(e) => setDesignation(e.target.value)}
-                            placeholder="Job title"
-                            className="customInput"
-                          />
-                        </label>
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-
-              <div className="emergency-contact">
-                <h5 style={{ fontSize: "14px", marginBottom: "8px" }}>
-                  Emergency Contact
-                </h5>
-                <div className="grid-2">
-                  <label>
-                    Contact Name
-                    <input
-                      value={emergencyContactName}
-                      onChange={(e) => setEmergencyContactName(e.target.value)}
-                      placeholder="Emergency contact name"
-                      className="customInput"
-                    />
-                  </label>
-                  <label>
-                    Contact Phone
-                    <input
-                      value={emergencyContactPhone}
-                      onChange={(e) => setEmergencyContactPhone(e.target.value)}
-                      placeholder="Emergency contact phone"
-                      className="customInput"
-                    />
-                  </label>
-                </div>
-              </div>
+              <label>Full Name</label>
+              <input
+                value={tenantName}
+                onChange={(e) => setTenantName(e.target.value)}
+                required
+                placeholder="Enter tenant name"
+                className="customInput"
+              />
+              <label>Phone Number</label>
+              <input
+                value={tenantPhone}
+                onChange={(e) => setTenantPhone(e.target.value)}
+                required
+                placeholder="01XXXXXXXXX"
+                className="customInput"
+              />
+              <label>Email</label>{" "}
+              <input
+                type="email"
+                value={tenantEmail}
+                onChange={(e) => setTenantEmail(e.target.value)}
+                placeholder="tenant@email.com"
+                className="customInput"
+              />
+              <label>NID Number</label>
+              <input
+                value={tenantNid}
+                onChange={(e) => setTenantNid(e.target.value)}
+                placeholder="NID number (optional)"
+                className="customInput"
+              />
             </div>
 
             <div className="form-section">
               <h4>Rental Details</h4>
 
               <label>
-                Property *
+                Property
                 <select
                   value={propertyId}
                   onChange={(e) => {
                     setPropertyId(e.target.value);
                     setCottageRoomId("");
+                    // Auto-set rent if apartment
                     const prop = properties.find(
                       (p) => p.id === e.target.value,
                     );
@@ -1216,7 +695,6 @@ export default function Rentals() {
                     }
                   }}
                   required
-                  className="customInput"
                 >
                   <option value="">Select property</option>
                   {properties.map((p) => (
@@ -1247,7 +725,7 @@ export default function Rentals() {
               {selectedProperty?.property_type_id === 2 && (
                 <>
                   <label>
-                    Room *
+                    Room
                     <select
                       value={cottageRoomId}
                       onChange={(e) => {
@@ -1256,6 +734,7 @@ export default function Rentals() {
                           (r) => r.id === e.target.value,
                         );
                         if (room) {
+                          // Cap seats to whatever's actually available
                           const available = getRoomAvailableSeats(
                             room,
                             editingRental?.id,
@@ -1269,9 +748,11 @@ export default function Rentals() {
                         }
                       }}
                       required
-                      className="customInput"
                     >
                       <option value="">Select room</option>
+                      {/* FIX: filter by LIVE available seats instead of the
+                          stale is_occupied flag, so partially-booked rooms
+                          still show up with their real remaining capacity */}
                       {selectedProperty.cottage_rooms
                         ?.map((r) => ({
                           ...r,
@@ -1297,7 +778,7 @@ export default function Rentals() {
 
                   <div className="grid-2">
                     <label>
-                      Seats Booked *
+                      Seats Booked
                       <input
                         type="number"
                         min="1"
@@ -1328,7 +809,6 @@ export default function Rentals() {
                           }
                         }}
                         required
-                        className="customInput"
                       />
                       {cottageRoomId && (
                         <span className="hint">
@@ -1352,7 +832,6 @@ export default function Rentals() {
                           )?.seat_cost || ""
                         }
                         disabled
-                        className="customInput"
                       />
                     </label>
                   </div>
@@ -1361,7 +840,7 @@ export default function Rentals() {
 
               <div className="grid-2">
                 <label>
-                  Monthly Rent (Total) *
+                  Monthly Rent (Total)
                   <input
                     type="number"
                     min="0"
@@ -1369,11 +848,10 @@ export default function Rentals() {
                     onChange={(e) => setMonthlyRent(e.target.value)}
                     required
                     placeholder="Total monthly rent"
-                    className="customInput"
                   />
                 </label>
                 <label>
-                  Due Day of Month *
+                  Due Day of Month
                   <input
                     type="number"
                     min="1"
@@ -1381,25 +859,369 @@ export default function Rentals() {
                     value={dueDay}
                     onChange={(e) => setDueDay(parseInt(e.target.value) || 1)}
                     required
-                    className="customInput"
                   />
                 </label>
               </div>
 
               <label>
-                Start Date *
+                Start Date
                 <input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   required
-                  className="customInput"
                 />
               </label>
             </div>
           </div>
+
+          <div className="form-actions">
+            <button type="button" className="btn-secondary" onClick={resetForm}>
+              Reset
+            </button>
+            <button type="submit" className="btn-primary" disabled={submitting}>
+              {submitting
+                ? "Saving..."
+                : editingRental
+                  ? "Update Rental"
+                  : "Create Rental"}
+            </button>
+          </div>
         </form>
       </Modal>
+
+      {/* Rental Details Modal */}
+      <Modal
+        open={!!viewingRental}
+        onClose={() => setViewingRental(null)}
+        title={viewingRental?.tenants?.full_name}
+        subtitle={
+          viewingRental
+            ? viewingRental.properties
+              ? `${viewingRental.properties.name}${viewingRental.properties.city ? `, ${viewingRental.properties.city}` : ""}`
+              : viewingRental.cottage_rooms
+                ? `Room ${viewingRental.cottage_rooms.room_number}`
+                : ""
+            : ""
+        }
+        size="md"
+        footer={
+          viewingRental && (
+            <>
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  navigate(`/rentals/${viewingRental.id}`);
+                  setViewingRental(null);
+                }}
+              >
+                Open Full Details
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => {
+                  handleEdit(viewingRental);
+                  setViewingRental(null);
+                }}
+              >
+                <Edit size={16} />
+                Edit
+              </button>
+            </>
+          )
+        }
+      >
+        {viewingRental && (
+          <div className="property-details-modal">
+            <div className="detail-row">
+              <span className="detail-label">Status</span>
+              <span className="detail-value">
+                {getStatusInfo(viewingRental.status_id)?.label || "Unknown"}
+              </span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-label">Monthly Rent</span>
+              <span className="detail-value">
+                ৳{viewingRental.monthly_rent?.toLocaleString()}
+              </span>
+            </div>
+            {viewingRental.seats_booked > 1 && (
+              <div className="detail-row">
+                <span className="detail-label">Seats Booked</span>
+                <span className="detail-value">
+                  {viewingRental.seats_booked}
+                </span>
+              </div>
+            )}
+            <div className="detail-row">
+              <span className="detail-label">Start Date</span>
+              <span className="detail-value">{viewingRental.start_date}</span>
+            </div>
+            {viewingRental.end_date && (
+              <div className="detail-row">
+                <span className="detail-label">End Date</span>
+                <span className="detail-value">{viewingRental.end_date}</span>
+              </div>
+            )}
+            <div className="detail-row">
+              <span className="detail-label">Total Paid</span>
+              <span className="detail-value">
+                ৳{getTotalPaid(viewingRental).toLocaleString()}
+              </span>
+            </div>
+            <div className="detail-row">
+              <span className="detail-label">Outstanding</span>
+              <span className="detail-value">
+                {getOutstandingBalance(viewingRental) > 0
+                  ? `৳${getOutstandingBalance(viewingRental).toLocaleString()}`
+                  : "Settled"}
+              </span>
+            </div>
+
+            <div className="detail-block">
+              <span className="detail-label">Contact</span>
+              <p
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 6,
+                }}
+              >
+                <Phone size={14} /> {viewingRental.tenants?.phone_number}
+              </p>
+              {viewingRental.tenants?.email && (
+                <p
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    marginTop: 6,
+                  }}
+                >
+                  <Mail size={14} /> {viewingRental.tenants.email}
+                </p>
+              )}
+              {viewingRental.tenants?.nid_number && (
+                <p
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    marginTop: 6,
+                  }}
+                >
+                  <Key size={14} /> NID: {viewingRental.tenants.nid_number}
+                </p>
+              )}
+            </div>
+
+            <div className="detail-block">
+              <span className="detail-label">Recent Invoices</span>
+              {viewingRental.invoices?.length > 0 ? (
+                <div className="invoice-list" style={{ marginTop: 8 }}>
+                  {viewingRental.invoices.slice(0, 5).map((inv) => (
+                    <div key={inv.id} className="invoice-item">
+                      <span className="period">
+                        {inv.period_start} to {inv.period_end}
+                      </span>
+                      <span className="amount">৳{inv.amount_due}</span>
+                      <span
+                        className={`status ${inv.is_paid ? "paid" : "unpaid"}`}
+                      >
+                        {inv.is_paid ? "Paid" : "Unpaid"}
+                      </span>
+                    </div>
+                  ))}
+                  {viewingRental.invoices.length > 5 && (
+                    <span className="more">
+                      +{viewingRental.invoices.length - 5} more
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="muted">No invoices yet</p>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Rentals Table */}
+      {loading ? (
+        <div className="loading-container">
+          <div className="loader"></div>
+          <p>Loading rentals...</p>
+        </div>
+      ) : (
+        <div className="table-card">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Tenant</th>
+                <th>Property / Room</th>
+                <th>Rent</th>
+                <th>Status</th>
+                <th>Outstanding</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRentals.map((rental) => {
+                const statusInfo = getStatusInfo(rental.status_id);
+                const StatusIcon = getStatusIcon(rental.status_id);
+                const outstanding = getOutstandingBalance(rental);
+
+                return (
+                  <tr key={rental.id}>
+                    <td className="cell-title" data-label="Tenant">
+                      <div
+                        className="cell-primary"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <User size={14} />
+                        {rental.tenants?.full_name}
+                      </div>
+                      <div className="cell-muted">
+                        {rental.tenants?.phone_number}
+                      </div>
+                    </td>
+                    <td data-label="Property / Room">
+                      {rental.properties ? (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                          }}
+                        >
+                          <Building2 size={14} />
+                          {rental.properties.name}
+                        </span>
+                      ) : rental.cottage_rooms ? (
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                          }}
+                        >
+                          <Home size={14} />
+                          Room {rental.cottage_rooms.room_number}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td data-label="Rent">
+                      ৳{rental.monthly_rent?.toLocaleString()}/mo
+                      {rental.seats_booked > 1 && (
+                        <div className="cell-muted">
+                          {rental.seats_booked} seats
+                        </div>
+                      )}
+                    </td>
+                    <td data-label="Status">
+                      <span
+                        className="badge-pill"
+                        style={{
+                          backgroundColor: statusInfo?.bg,
+                          color: statusInfo?.color,
+                        }}
+                      >
+                        <StatusIcon size={12} />
+                        {statusInfo?.label}
+                      </span>
+                    </td>
+                    <td data-label="Outstanding">
+                      <span
+                        style={{
+                          color:
+                            outstanding > 0
+                              ? "var(--danger)"
+                              : "var(--success)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {outstanding > 0
+                          ? `৳${outstanding.toLocaleString()}`
+                          : "Settled"}
+                      </span>
+                    </td>
+                    <td className="cell-actions-wrap" data-label="Actions">
+                      <div className="cell-actions">
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => setViewingRental(rental)}
+                          aria-label="View details"
+                          title="View details"
+                        >
+                          <Eye size={16} />
+                        </button>
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => handleEdit(rental)}
+                          aria-label="Edit"
+                          title="Edit"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        {rental.status_id === 1 && (
+                          <button
+                            className="table-icon-btn danger"
+                            onClick={() => handleEndRental(rental.id)}
+                            aria-label="End rental"
+                            title="End rental"
+                          >
+                            <XCircle size={16} />
+                          </button>
+                        )}
+                        <button
+                          className="table-icon-btn danger"
+                          onClick={() => handleDelete(rental.id)}
+                          aria-label="Delete"
+                          title="Delete"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {filteredRentals.length === 0 && (
+            <div className="table-empty-state">
+              <Home size={40} style={{ marginBottom: 10, opacity: 0.5 }} />
+              <h3>No rentals found</h3>
+              <p>
+                {searchTerm ||
+                filterStatus !== "all" ||
+                filterProperty !== "all"
+                  ? "Try adjusting your filters"
+                  : "Create your first rental agreement"}
+              </p>
+              {(searchTerm ||
+                filterStatus !== "all" ||
+                filterProperty !== "all") && (
+                <button
+                  className="btn-secondary"
+                  style={{ marginTop: 12 }}
+                  onClick={clearFilters}
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

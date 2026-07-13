@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
-import { useToast } from "../context/ToastContext";
-import Modal from "../components/Modal";
+
 import {
   Search,
   Filter,
   Plus,
   Edit,
-  Edit2,
   Trash2,
+  Eye,
   Home,
   Building2,
   Wifi,
@@ -17,11 +16,7 @@ import {
   Droplet,
   Flame,
   ParkingCircle,
-  Users,
-  DollarSign,
-  MapPin,
   X,
-  Check,
   ChevronDown,
   ChevronUp,
   CheckCircle,
@@ -29,6 +24,28 @@ import {
   Clock,
   CookingPot,
 } from "lucide-react";
+import Modal from "../components/Modal";
+
+const FACILITY_OPTIONS = [
+  "water",
+  "electricity",
+  "wifi",
+  "parking",
+  "gas",
+  "mill",
+];
+const ROOM_TYPE_OPTIONS = [
+  "bedroom",
+  "bathroom",
+  "drawing_room",
+  "dining_room",
+  "kitchen",
+  "balcony",
+  "store_room",
+  "study_room",
+  "servant_room",
+  "garage",
+];
 
 // Facility icons mapping
 const FACILITY_ICONS = {
@@ -37,16 +54,15 @@ const FACILITY_ICONS = {
   wifi: Wifi,
   parking: ParkingCircle,
   gas: Flame,
-  meal: CookingPot,
+  mill: CookingPot,
 };
 
 export default function Properties() {
   const { user } = useAuth();
-  const toast = useToast();
   const [properties, setProperties] = useState([]);
   const [filteredProperties, setFilteredProperties] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [editingProperty, setEditingProperty] = useState(null);
   const [type, setType] = useState("apartment");
 
@@ -68,72 +84,30 @@ export default function Properties() {
   const [rooms, setRooms] = useState([
     { room_number: "1", seat_capacity: 4, seat_cost: "" },
   ]);
-  // Row-wise cottage room editing (only used when editing an EXISTING
-  // property — each row saves/deletes directly against the DB instead of
-  // being batched into one big diff-on-submit, which was the source of the
-  // duplicate-rooms bug)
-  const [editingRoomId, setEditingRoomId] = useState(null);
-  const [roomDraft, setRoomDraft] = useState({
-    room_number: "",
-    seat_capacity: "",
-    seat_cost: "",
-  });
-  const [savingRoomId, setSavingRoomId] = useState(null);
-  const [addingRoom, setAddingRoom] = useState(false);
-  const [newRoomDraft, setNewRoomDraft] = useState({
-    room_number: "",
-    seat_capacity: 4,
-    seat_cost: "",
-  });
   const [selectedFacilities, setSelectedFacilities] = useState([]);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [allFacilities, setAllFacilities] = useState([]);
   const [roomTypes, setRoomTypes] = useState([]);
-  const [expandedProperty, setExpandedProperty] = useState(null);
+  const [viewingProperty, setViewingProperty] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
 
-  // Default apartment rooms
-  const defaultApartmentRooms = {};
+  // Initialize apartment rooms
+  const defaultApartmentRooms = {
+    bedroom: { count: 1, included: true },
+    bathroom: { count: 1, included: true },
+    drawing_room: { count: 0, included: false },
+    dining_room: { count: 0, included: false },
+    kitchen: { count: 0, included: false },
+    balcony: { count: 0, included: false },
+    store_room: { count: 0, included: false },
+    study_room: { count: 0, included: false },
+    servant_room: { count: 0, included: false },
+    garage: { count: 0, included: false },
+  };
 
-  // Load facilities and room types from database
-  useEffect(() => {
-    loadLookupData();
-  }, []);
-
-  async function loadLookupData() {
-    try {
-      // Load facilities
-      const { data: facilitiesData, error: facilitiesError } = await supabase
-        .from("facilities")
-        .select("*")
-        .order("name");
-
-      if (facilitiesError) throw facilitiesError;
-      setAllFacilities(facilitiesData || []);
-
-      // Load room types
-      const { data: roomTypesData, error: roomTypesError } = await supabase
-        .from("room_types")
-        .select("*")
-        .order("name");
-
-      if (roomTypesError) throw roomTypesError;
-      setRoomTypes(roomTypesData || []);
-
-      // Initialize apartment rooms from room types
-      const initialRooms = {};
-      roomTypesData?.forEach((rt) => {
-        initialRooms[rt.name] = { count: 1, included: true };
-      });
-      setApartmentRooms(initialRooms);
-    } catch (error) {
-      console.error("Error loading lookup data:", error);
-      toast.error("Failed to load facilities and room types");
-    }
-  }
-
-  // Check apartment availability
+  // Function to check if an apartment is available
+  // (Apartments are rented as a whole unit, so rentals.property_id IS set here — this is fine as-is.)
   const checkApartmentAvailability = async (propertyId) => {
     try {
       const { data, error } = await supabase
@@ -151,7 +125,10 @@ export default function Properties() {
     }
   };
 
-  // Get property status
+  // Function to get rental/seat status for a property
+  // FIX: Cottage rentals are linked via rentals.cottage_room_id, NOT rentals.property_id
+  // (property_id is left null for room-based bookings). So we must read the active
+  // rentals off each cottage_room itself (room.rentals), not off property.rentals.
   const getPropertyStatus = async (property) => {
     const rooms = property.cottage_rooms || [];
 
@@ -162,7 +139,7 @@ export default function Properties() {
       totalSeats += room.seat_capacity || 0;
 
       const bookedSeats = (room.rentals || [])
-        .filter((r) => r.status_id === 1)
+        .filter((r) => r.status_id === 1) // only count active rentals
         .reduce((sum, r) => sum + (r.seats_booked || 0), 0);
 
       occupiedSeats += bookedSeats;
@@ -203,21 +180,22 @@ export default function Properties() {
         .from("properties")
         .select(
           `
-          *,
-          apartment_details(*),
-          apartment_rooms(*, room_types(name)),
-          cottage_rooms(*, rentals(id, seats_booked, status_id)),
-          property_facilities(
-            *,
-            facilities(*)
-          ),
-          rentals(id, status_id)
-        `,
+    *,
+    apartment_details(*),
+    apartment_rooms(*, room_types(name)),
+    cottage_rooms(*, rentals(id, seats_booked, status_id)),
+    property_facilities(
+      *,
+      facilities(*)
+    ),
+    rentals(id, status_id)
+  `,
         )
         .order("created_at", { ascending: false });
 
       if (error) throw error;
 
+      // Get availability status for each property
       const propertiesWithStatus = await Promise.all(
         (data || []).map(async (property) => {
           const status = await getPropertyStatus(property);
@@ -234,14 +212,29 @@ export default function Properties() {
       setCities(uniqueCities);
     } catch (error) {
       console.error("Error loading properties:", error);
-      toast.error("Failed to load properties");
+      setError("Failed to load properties");
     } finally {
       setLoading(false);
     }
   }
 
+  async function loadLookupData() {
+    try {
+      const [facilitiesRes, roomTypesRes] = await Promise.all([
+        supabase.from("facilities").select("*"),
+        supabase.from("room_types").select("*"),
+      ]);
+
+      if (facilitiesRes.data) setAllFacilities(facilitiesRes.data);
+      if (roomTypesRes.data) setRoomTypes(roomTypesRes.data);
+    } catch (error) {
+      console.error("Error loading lookup data:", error);
+    }
+  }
+
   useEffect(() => {
     loadProperties();
+    loadLookupData();
   }, []);
 
   useEffect(() => {
@@ -282,17 +275,8 @@ export default function Properties() {
     setAreaSqft("");
     setMonthlyRent("");
     setSecurityDeposit(0);
-    // Reset apartment rooms from room types
-    const initialRooms = {};
-    roomTypes.forEach((rt) => {
-      initialRooms[rt.name] = { count: 1, included: true };
-    });
-    setApartmentRooms(initialRooms);
-    // Reset rooms - IMPORTANT: don't include IDs for new rooms
-    setRooms([{ room_number: "1", seat_capacity: 4, seat_cost: "" }]); // No ID field
-    setEditingRoomId(null);
-    setAddingRoom(false);
-    setNewRoomDraft({ room_number: "", seat_capacity: 4, seat_cost: "" });
+    setApartmentRooms({ ...defaultApartmentRooms });
+    setRooms([{ room_number: "1", seat_capacity: 4, seat_cost: "" }]);
     setSelectedFacilities([]);
     setType("apartment");
     setEditingProperty(null);
@@ -305,10 +289,8 @@ export default function Properties() {
     setName(property.name);
     setAddress(property.address);
     setCity(property.city || "");
-    setShowModal(true);
 
     if (property.property_type_id === 1) {
-      // Apartment: populate rent/area/deposit + per-room-type counts
       const details = property.apartment_details;
       if (details) {
         setAreaSqft(details.area_sqft || "");
@@ -316,19 +298,20 @@ export default function Properties() {
         setSecurityDeposit(details.security_deposit || 0);
       }
 
-      const roomsMap = {};
-      roomTypes.forEach((rt) => {
-        roomsMap[rt.name] = { count: 0, included: false };
-      });
-      (property.apartment_rooms || []).forEach((ar) => {
-        const roomName = ar.room_types?.name;
-        if (roomName) {
-          roomsMap[roomName] = { count: ar.count, included: true };
-        }
-      });
-      setApartmentRooms(roomsMap);
+      if (property.apartment_rooms?.length > 0) {
+        const roomsMap = { ...defaultApartmentRooms };
+        property.apartment_rooms.forEach((ar) => {
+          const roomName = ar.room_types?.name;
+          if (roomName && roomsMap[roomName]) {
+            roomsMap[roomName] = {
+              count: ar.count,
+              included: true,
+            };
+          }
+        });
+        setApartmentRooms(roomsMap);
+      }
     } else {
-      // Cottage: keep the room id so row-wise edit/delete can target it directly
       if (property.cottage_rooms?.length > 0) {
         setRooms(
           property.cottage_rooms.map((r) => ({
@@ -338,17 +321,19 @@ export default function Properties() {
             seat_cost: r.seat_cost,
           })),
         );
-      } else {
-        setRooms([]);
       }
     }
 
-    // Pre-select whichever facilities this property already has
-    const facilityNames = (property.property_facilities || [])
-      .map((pf) => pf.facilities?.name)
-      .filter(Boolean);
-    setSelectedFacilities(facilityNames);
+    if (property.property_facilities?.length > 0) {
+      const facilityNames = property.property_facilities
+        .map((pf) => pf.facilities?.name)
+        .filter(Boolean);
+      setSelectedFacilities(facilityNames);
+    }
+
+    setShowForm(true);
   }
+
   async function handleDelete(propertyId) {
     if (!confirm("Are you sure you want to delete this property?")) return;
 
@@ -359,10 +344,9 @@ export default function Properties() {
         .eq("id", propertyId);
 
       if (error) throw error;
-      toast.success("Property deleted");
       await loadProperties();
     } catch (error) {
-      toast.error(error.message || "Could not delete this property");
+      setError(error.message);
     }
   }
 
@@ -388,11 +372,9 @@ export default function Properties() {
 
         if (type === "apartment") {
           await handleApartmentUpdate(propertyId);
+        } else {
+          await handleCottageUpdate(propertyId);
         }
-        // Cottage rooms are no longer batch-updated here — each room row
-        // saves/deletes itself directly via saveRoomEdit/deleteRoomRow/
-        // addNewRoomDirect, which avoids the duplicate-rooms bug that came
-        // from diffing the whole rooms array by room_number on every submit.
 
         // Delete and recreate facilities
         await supabase
@@ -422,7 +404,6 @@ export default function Properties() {
         }
       }
 
-      // Add facilities
       if (selectedFacilities.length > 0) {
         const facilityInserts = allFacilities
           .filter((f) => selectedFacilities.includes(f.name))
@@ -438,15 +419,11 @@ export default function Properties() {
       }
 
       setSubmitting(false);
-      setShowModal(false);
-      toast.success(isEditing ? "Property updated" : "Property created");
+      setShowForm(false);
       resetForm();
       await loadProperties();
     } catch (error) {
       setError(error.message);
-      toast.error(
-        error.message || "Something went wrong while saving the property",
-      );
       setSubmitting(false);
     }
   }
@@ -488,7 +465,7 @@ export default function Properties() {
       room_number: r.room_number.trim(),
       seat_capacity: parseInt(r.seat_capacity) || 0,
       seat_cost: parseFloat(r.seat_cost) || 0,
-      is_occupied: false,
+      is_occupied: false, // New rooms start as not occupied
     }));
     const { error: roomError } = await supabase
       .from("cottage_rooms")
@@ -496,9 +473,7 @@ export default function Properties() {
     if (roomError) throw roomError;
   }
 
-  // Replace the handleApartmentUpdate function with this fixed version
   async function handleApartmentUpdate(propertyId) {
-    // Update apartment details
     const { data: existingDetails } = await supabase
       .from("apartment_details")
       .select("property_id")
@@ -522,215 +497,80 @@ export default function Properties() {
         .insert({ property_id: propertyId, ...detailData });
     }
 
-    // Get existing rooms to compare
-    const { data: existingRooms } = await supabase
+    await supabase
       .from("apartment_rooms")
-      .select("id, room_type_id, count")
+      .delete()
       .eq("property_id", propertyId);
 
-    // Create a map of existing rooms by room_type_id
+    const roomInserts = Object.entries(apartmentRooms)
+      .filter(([_, data]) => data.included && data.count > 0)
+      .map(([roomName, data]) => {
+        const roomType = roomTypes.find((rt) => rt.name === roomName);
+        return {
+          property_id: propertyId,
+          room_type_id: roomType?.id,
+          count: data.count,
+        };
+      })
+      .filter((r) => r.room_type_id);
+
+    if (roomInserts.length > 0) {
+      const { error: roomError } = await supabase
+        .from("apartment_rooms")
+        .insert(roomInserts);
+      if (roomError) throw roomError;
+    }
+  }
+
+  async function handleCottageUpdate(propertyId) {
+    // Get existing rooms to preserve occupancy status
+    const { data: existingRooms } = await supabase
+      .from("cottage_rooms")
+      .select("id, room_number, is_occupied")
+      .eq("property_id", propertyId);
+
+    // Create a map of existing room numbers to their data
     const existingRoomsMap = {};
-    existingRooms?.forEach((room) => {
-      existingRoomsMap[room.room_type_id] = {
-        id: room.id,
-        count: room.count,
+    if (existingRooms) {
+      existingRooms.forEach((room) => {
+        existingRoomsMap[room.room_number] = {
+          id: room.id,
+          is_occupied: room.is_occupied,
+        };
+      });
+    }
+
+    // Delete all existing rooms
+    await supabase.from("cottage_rooms").delete().eq("property_id", propertyId);
+
+    // Insert updated rooms with preserved occupancy status
+    const roomRows = rooms.map((r) => {
+      const roomNumber = r.room_number.trim();
+      const existing = existingRoomsMap[roomNumber];
+
+      return {
+        property_id: propertyId,
+        room_number: roomNumber,
+        seat_capacity: parseInt(r.seat_capacity) || 0,
+        seat_cost: parseFloat(r.seat_cost) || 0,
+        // Preserve occupancy status if room existed, otherwise false
+        is_occupied: existing ? existing.is_occupied : false,
       };
     });
 
-    // Prepare the rooms to keep/update/insert
-    const roomsToInsert = [];
-    const roomsToUpdate = [];
-    const roomsToDelete = [];
-
-    Object.entries(apartmentRooms).forEach(([roomName, data]) => {
-      const roomType = roomTypes.find((rt) => rt.name === roomName);
-      if (!roomType) return;
-
-      if (data.included && data.count > 0) {
-        // Room should exist
-        if (existingRoomsMap[roomType.id]) {
-          // Room exists, check if count changed
-          if (existingRoomsMap[roomType.id].count !== data.count) {
-            roomsToUpdate.push({
-              id: existingRoomsMap[roomType.id].id,
-              count: data.count,
-            });
-          }
-          // Remove from map so we know it's processed
-          delete existingRoomsMap[roomType.id];
-        } else {
-          // Room doesn't exist, insert it
-          roomsToInsert.push({
-            property_id: propertyId,
-            room_type_id: roomType.id,
-            count: data.count,
-          });
-        }
-      } else {
-        // Room should NOT exist
-        if (existingRoomsMap[roomType.id]) {
-          roomsToDelete.push(existingRoomsMap[roomType.id].id);
-          delete existingRoomsMap[roomType.id];
-        }
-      }
-    });
-
-    // Any remaining rooms in existingRoomsMap are rooms that are no longer included
-    Object.values(existingRoomsMap).forEach((room) => {
-      roomsToDelete.push(room.id);
-    });
-
-    // Execute the operations
-    if (roomsToDelete.length > 0) {
-      await supabase.from("apartment_rooms").delete().in("id", roomsToDelete);
-    }
-
-    if (roomsToUpdate.length > 0) {
-      // Update each room individually
-      for (const room of roomsToUpdate) {
-        await supabase
-          .from("apartment_rooms")
-          .update({ count: room.count })
-          .eq("id", room.id);
-      }
-    }
-
-    if (roomsToInsert.length > 0) {
-      await supabase.from("apartment_rooms").insert(roomsToInsert);
-    }
+    const { error: roomError } = await supabase
+      .from("cottage_rooms")
+      .insert(roomRows);
+    if (roomError) throw roomError;
   }
 
-  // ---- Row-wise cottage room CRUD (existing property only) ----
-
-  function startEditRoom(room) {
-    setEditingRoomId(room.id);
-    setRoomDraft({
-      room_number: room.room_number,
-      seat_capacity: room.seat_capacity,
-      seat_cost: room.seat_cost,
-    });
-  }
-
-  function cancelEditRoom() {
-    setEditingRoomId(null);
-  }
-
-  async function saveRoomEdit(roomId) {
-    const roomNumber = roomDraft.room_number.trim();
-    const seatCapacity = parseInt(roomDraft.seat_capacity) || 0;
-    const seatCost = parseFloat(roomDraft.seat_cost) || 0;
-
-    if (!roomNumber || seatCapacity <= 0) {
-      toast.error("Enter a valid room number and seat capacity");
-      return;
-    }
-
-    setSavingRoomId(roomId);
-    try {
-      const { error } = await supabase
-        .from("cottage_rooms")
-        .update({
-          room_number: roomNumber,
-          seat_capacity: seatCapacity,
-          seat_cost: seatCost,
-        })
-        .eq("id", roomId);
-      if (error) throw error;
-
-      setRooms((prev) =>
-        prev.map((r) =>
-          r.id === roomId
-            ? {
-                ...r,
-                room_number: roomNumber,
-                seat_capacity: seatCapacity,
-                seat_cost: seatCost,
-              }
-            : r,
-        ),
-      );
-      setEditingRoomId(null);
-      toast.success("Room updated");
-    } catch (err) {
-      toast.error(err.message || "Could not update this room");
-    } finally {
-      setSavingRoomId(null);
-    }
-  }
-
-  async function deleteRoomRow(room) {
-    if (
-      !confirm(`Delete room ${room.room_number}? This cannot be undone.`)
-    )
-      return;
-
-    setSavingRoomId(room.id);
-    try {
-      const { error } = await supabase
-        .from("cottage_rooms")
-        .delete()
-        .eq("id", room.id);
-      if (error) throw error;
-
-      setRooms((prev) => prev.filter((r) => r.id !== room.id));
-      toast.success("Room deleted");
-    } catch (err) {
-      // Foreign key violation — this room has rental/booking history
-      if (err.code === "23503") {
-        toast.error(
-          "Can't delete — this room has rental history. End or remove the related rental first.",
-        );
-      } else {
-        toast.error(err.message || "Could not delete this room");
-      }
-    } finally {
-      setSavingRoomId(null);
-    }
-  }
-
-  async function addNewRoomDirect() {
-    const roomNumber = newRoomDraft.room_number.trim();
-    const seatCapacity = parseInt(newRoomDraft.seat_capacity) || 0;
-    const seatCost = parseFloat(newRoomDraft.seat_cost) || 0;
-
-    if (!roomNumber || seatCapacity <= 0) {
-      toast.error("Enter a valid room number and seat capacity");
-      return;
-    }
-
-    setSavingRoomId("new");
-    try {
-      const { data, error } = await supabase
-        .from("cottage_rooms")
-        .insert({
-          property_id: editingProperty.id,
-          room_number: roomNumber,
-          seat_capacity: seatCapacity,
-          seat_cost: seatCost,
-          is_occupied: false,
-        })
-        .select()
-        .single();
-      if (error) throw error;
-
-      setRooms((prev) => [...prev, data]);
-      setNewRoomDraft({ room_number: "", seat_capacity: 4, seat_cost: "" });
-      setAddingRoom(false);
-      toast.success("Room added");
-    } catch (err) {
-      toast.error(err.message || "Could not add this room");
-    } finally {
-      setSavingRoomId(null);
-    }
-  }
-
+  // Helper functions for rooms
   function addRoomRow() {
     setRooms([
       ...rooms,
       {
-        // No ID field for new rooms
         room_number: String(rooms.length + 1),
-        seat_capacity: 2,
+        seat_capacity: 4,
         seat_cost: "",
       },
     ]);
@@ -773,10 +613,6 @@ export default function Properties() {
     }));
   }
 
-  function toggleExpand(propertyId) {
-    setExpandedProperty(expandedProperty === propertyId ? null : propertyId);
-  }
-
   function clearFilters() {
     setSearchTerm("");
     setFilterType("all");
@@ -809,11 +645,11 @@ export default function Properties() {
           className="btn-primary"
           onClick={() => {
             resetForm();
-            setShowModal(true);
+            setShowForm((s) => !s);
           }}
         >
-          <Plus size={20} />
-          Add Property
+          {showForm ? <X size={20} /> : <Plus size={20} />}
+          {showForm ? "Cancel" : "Add Property"}
         </button>
       </div>
 
@@ -927,332 +763,22 @@ export default function Properties() {
         </div>
       )}
 
-      {/* Property Cards */}
-      {loading ? (
-        <div className="loading-container">
-          <div className="loader"></div>
-          <p>Loading properties...</p>
-        </div>
-      ) : (
-        <div className="properties-grid">
-          {filteredProperties.map((p) => {
-            const statusInfo = getStatusIconAndColor(p.availability?.status);
-            const StatusIcon = statusInfo.icon;
-            const occupancyPct =
-              p.availability?.totalSeats > 0
-                ? Math.round(
-                    ((p.availability.totalSeats -
-                      p.availability.availableSeats) /
-                      p.availability.totalSeats) *
-                      100,
-                  )
-                : 0;
-
-            return (
-              <div className="property-card" key={p.id}>
-                <div className="property-card-header">
-                  <div className="property-type-badge">
-                    {p.property_type_id === 1 ? (
-                      <Building2 size={16} />
-                    ) : (
-                      <Home size={16} />
-                    )}
-                    <span>
-                      {p.property_type_id === 1 ? "Apartment" : "Cottage"}
-                    </span>
-                  </div>
-                  <div
-                    className="property-status"
-                    style={{
-                      backgroundColor: statusInfo.bg,
-                      padding: "4px 12px",
-                      borderRadius: "12px",
-                      color: statusInfo.color,
-                      fontWeight: 600,
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                    }}
-                  >
-                    <StatusIcon size={14} />
-                    <span>{p.availability?.label || "Unknown"}</span>
-                  </div>
-                </div>
-
-                <div className="property-card-body">
-                  <h3 className="property-name">{p.name}</h3>
-                  <div className="property-location">
-                    <MapPin size={14} />
-                    <span>
-                      {p.address}
-                      {p.city ? `, ${p.city}` : ""}
-                    </span>
-                  </div>
-
-                  <div className="property-stats">
-                    {p.property_type_id === 1 ? (
-                      <>
-                        <div className="stat-item">
-                          <DollarSign size={14} />
-                          <span>
-                            ৳
-                            {p.apartment_details?.monthly_rent?.toLocaleString()}
-                            /mo
-                          </span>
-                        </div>
-                        {p.apartment_details?.area_sqft && (
-                          <div className="stat-item">
-                            <span>{p.apartment_details.area_sqft} sqft</span>
-                          </div>
-                        )}
-                        {p.apartment_rooms?.length > 0 && (
-                          <div className="stat-item">
-                            <Users size={14} />
-                            <span>
-                              {p.apartment_rooms.reduce(
-                                (sum, r) => sum + r.count,
-                                0,
-                              )}{" "}
-                              rooms
-                            </span>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <div className="stat-item">
-                          <Users size={14} />
-                          <span>{p.cottage_rooms?.length || 0} rooms</span>
-                        </div>
-                        <div className="stat-item">
-                          <span>
-                            {p.cottage_rooms?.reduce(
-                              (sum, r) => sum + r.seat_capacity,
-                              0,
-                            )}{" "}
-                            seats
-                          </span>
-                        </div>
-                        {p.cottage_rooms && p.cottage_rooms.length > 0 && (
-                          <div className="stat-item">
-                            <DollarSign size={14} />
-                            <span>
-                              From ৳
-                              {Math.min(
-                                ...p.cottage_rooms.map((r) => r.seat_cost),
-                              )}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Seat occupancy progress bar */}
-                        {p.availability?.totalSeats > 0 && (
-                          <div className="seat-occupancy">
-                            <div className="seat-occupancy-bar">
-                              <div
-                                className="seat-occupancy-fill"
-                                style={{
-                                  width: `${occupancyPct}%`,
-                                  backgroundColor:
-                                    occupancyPct >= 100
-                                      ? "#ef4444"
-                                      : occupancyPct > 0
-                                        ? "#f59e0b"
-                                        : "#22c55e",
-                                }}
-                              />
-                            </div>
-                            <span className="seat-occupancy-label">
-                              {p.availability.availableSeats} of{" "}
-                              {p.availability.totalSeats} seats available
-                            </span>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {/* Facilities */}
-                  {p.property_facilities?.length > 0 && (
-                    <div className="facility-tags">
-                      {p.property_facilities.slice(0, 5).map((pf) => {
-                        const Icon = FACILITY_ICONS[pf.facilities?.name];
-                        return (
-                          <span key={pf.id} className="tag">
-                            {Icon && <Icon size={12} />}
-                            {pf.facilities?.name}
-                          </span>
-                        );
-                      })}
-                      {p.property_facilities.length > 5 && (
-                        <span className="tag">
-                          +{p.property_facilities.length - 5}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Expanded details */}
-                  {expandedProperty === p.id && (
-                    <div className="property-expanded">
-                      {p.property_type_id === 1 ? (
-                        <div className="room-details">
-                          <strong>Room Details:</strong>
-                          <div className="room-list">
-                            {p.apartment_rooms?.map((ar) => (
-                              <span key={ar.id} className="room-badge">
-                                {ar.room_types?.name}: {ar.count}
-                              </span>
-                            ))}
-                          </div>
-                          {p.apartment_details?.security_deposit > 0 && (
-                            <p style={{ marginTop: "8px" }}>
-                              Security Deposit: ৳
-                              {p.apartment_details.security_deposit}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="room-details">
-                          <strong>Room Details:</strong>
-                          <div className="cottage-room-list">
-                            {p.cottage_rooms?.map((r) => {
-                              const bookedSeats = (r.rentals || [])
-                                .filter((x) => x.status_id === 1)
-                                .reduce(
-                                  (sum, x) => sum + (x.seats_booked || 0),
-                                  0,
-                                );
-
-                              const availableSeats = Math.max(
-                                (r.seat_capacity || 0) - bookedSeats,
-                                0,
-                              );
-
-                              return (
-                                <div key={r.id} className="cottage-room-item">
-                                  <span>Room {r.room_number}</span>
-                                  <span>
-                                    {bookedSeats}/{r.seat_capacity} seats booked
-                                  </span>
-                                  <span>৳{r.seat_cost}/seat</span>
-                                  <span
-                                    className={`room-status ${
-                                      availableSeats > 0
-                                        ? "available"
-                                        : "occupied"
-                                    }`}
-                                  >
-                                    {availableSeats > 0
-                                      ? `${availableSeats} available`
-                                      : "Fully occupied"}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="property-card-footer">
-                  <button
-                    className="btn-expand"
-                    onClick={() => toggleExpand(p.id)}
-                  >
-                    {expandedProperty === p.id ? (
-                      <ChevronUp size={16} />
-                    ) : (
-                      <ChevronDown size={16} />
-                    )}
-                    {expandedProperty === p.id ? "Show Less" : "Show Details"}
-                  </button>
-                  <div className="property-actions">
-                    <button className="btn-edit" onClick={() => handleEdit(p)}>
-                      <Edit size={16} />
-                      Edit
-                    </button>
-                    <button
-                      className="btn-delete"
-                      onClick={() => handleDelete(p.id)}
-                    >
-                      <Trash2 size={16} />
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-
-          {filteredProperties.length === 0 && (
-            <div className="empty-state">
-              <Home size={48} />
-              <h3>No properties found</h3>
-              <p>
-                {searchTerm ||
-                filterType !== "all" ||
-                filterCity !== "all" ||
-                filterStatus !== "all"
-                  ? "Try adjusting your filters"
-                  : "Add your first property to get started"}
-              </p>
-              {(searchTerm ||
-                filterType !== "all" ||
-                filterCity !== "all" ||
-                filterStatus !== "all") && (
-                <button className="btn-secondary" onClick={clearFilters}>
-                  Clear Filters
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Modal */}
+      {/* Add / Edit Modal */}
       <Modal
-        isOpen={showModal}
+        open={showForm}
         onClose={() => {
-          setShowModal(false);
+          setShowForm(false);
           resetForm();
         }}
-        title={editingProperty ? "Edit Property" : "Add New Property"}
-        size="lg"
-        footer={
-          <>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                resetForm();
-                setShowModal(false);
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={submitting}
-              form="property-form"
-            >
-              {submitting
-                ? "Saving..."
-                : editingProperty
-                  ? "Update Property"
-                  : "Create Property"}
-            </button>
-          </>
+        title={editingProperty ? "Edit Property" : "Add Property"}
+        subtitle={
+          editingProperty
+            ? "Update the details for this property"
+            : "Fill in the details to add a new property"
         }
+        size="lg"
       >
-        <form
-          id="property-form"
-          onSubmit={handleSubmit}
-          className="property-form"
-        >
+        <form className="property-form" onSubmit={handleSubmit}>
           {error && <p className="error-text">{error}</p>}
 
           <div className="form-grid">
@@ -1279,7 +805,7 @@ export default function Properties() {
                 </button>
               </div>
 
-              <label>Property Name *</label>
+              <label>Property Name </label>
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -1288,7 +814,7 @@ export default function Properties() {
                 className="customInput"
               />
 
-              <label>Address *</label>
+              <label>Address </label>
               <textarea
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
@@ -1298,7 +824,7 @@ export default function Properties() {
                 className="customInput"
               />
 
-              <label>City</label>
+              <label>City </label>
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
@@ -1323,7 +849,7 @@ export default function Properties() {
                       />
                     </label>
                     <label>
-                      Monthly Rent *
+                      Monthly Rent
                       <input
                         type="number"
                         min="0"
@@ -1348,14 +874,9 @@ export default function Properties() {
                   <div className="apartment-rooms">
                     <label>Rooms</label>
                     <div className="apartment-rooms-grid">
-                      {roomTypes.map((rt) => {
-                        const roomName = rt.name;
-                        const data = apartmentRooms[roomName] || {
-                          count: 1,
-                          included: true,
-                        };
-                        return (
-                          <div key={rt.id} className="room-type-row">
+                      {Object.entries(apartmentRooms).map(
+                        ([roomName, data]) => (
+                          <div key={roomName} className="room-type-row">
                             <label className="room-type-checkbox">
                               <input
                                 type="checkbox"
@@ -1363,7 +884,7 @@ export default function Properties() {
                                 onChange={() => toggleApartmentRoom(roomName)}
                               />
                               <span className="room-type-label">
-                                {roomName.replace(/_/g, " ")}
+                                {roomName.replace("_", " ")}
                               </span>
                             </label>
                             {data.included && (
@@ -1382,181 +903,12 @@ export default function Properties() {
                               />
                             )}
                           </div>
-                        );
-                      })}
+                        ),
+                      )}
                     </div>
                   </div>
                 </>
-              ) : editingProperty ? (
-                // Existing property — each room saves/deletes itself directly
-                <div className="cottage-rooms">
-                  <label>Rooms</label>
-                  {rooms.length === 0 && (
-                    <p className="muted-line">No rooms yet — add one below.</p>
-                  )}
-                  {rooms.map((room) => {
-                    const isRowEditing = editingRoomId === room.id;
-                    const isRowSaving = savingRoomId === room.id;
-                    return (
-                      <div className="room-row room-row-live" key={room.id}>
-                        {isRowEditing ? (
-                          <>
-                            <input
-                              placeholder="Room #"
-                              value={roomDraft.room_number}
-                              onChange={(e) =>
-                                setRoomDraft((d) => ({
-                                  ...d,
-                                  room_number: e.target.value,
-                                }))
-                              }
-                            />
-                            <input
-                              type="number"
-                              placeholder="Seats"
-                              min="1"
-                              value={roomDraft.seat_capacity}
-                              onChange={(e) =>
-                                setRoomDraft((d) => ({
-                                  ...d,
-                                  seat_capacity: e.target.value,
-                                }))
-                              }
-                            />
-                            <input
-                              type="number"
-                              placeholder="Cost/seat"
-                              min="0"
-                              value={roomDraft.seat_cost}
-                              onChange={(e) =>
-                                setRoomDraft((d) => ({
-                                  ...d,
-                                  seat_cost: e.target.value,
-                                }))
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="btn-row-icon btn-row-save"
-                              title="Save this room"
-                              disabled={isRowSaving}
-                              onClick={() => saveRoomEdit(room.id)}
-                            >
-                              <Check size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-row-icon btn-row-cancel"
-                              title="Cancel"
-                              disabled={isRowSaving}
-                              onClick={cancelEditRoom}
-                            >
-                              <X size={16} />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <span className="room-view-field">
-                              Room {room.room_number}
-                            </span>
-                            <span className="room-view-field">
-                              {room.seat_capacity} seats
-                            </span>
-                            <span className="room-view-field">
-                              ৳{room.seat_cost}/seat
-                            </span>
-                            <button
-                              type="button"
-                              className="btn-row-icon btn-row-edit"
-                              title="Edit this room"
-                              disabled={isRowSaving}
-                              onClick={() => startEditRoom(room)}
-                            >
-                              <Edit2 size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-row-icon btn-row-delete"
-                              title="Delete this room"
-                              disabled={isRowSaving}
-                              onClick={() => deleteRoomRow(room)}
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-
-                  {addingRoom ? (
-                    <div className="room-row room-row-live">
-                      <input
-                        placeholder="Room #"
-                        value={newRoomDraft.room_number}
-                        onChange={(e) =>
-                          setNewRoomDraft((d) => ({
-                            ...d,
-                            room_number: e.target.value,
-                          }))
-                        }
-                      />
-                      <input
-                        type="number"
-                        placeholder="Seats"
-                        min="1"
-                        value={newRoomDraft.seat_capacity}
-                        onChange={(e) =>
-                          setNewRoomDraft((d) => ({
-                            ...d,
-                            seat_capacity: e.target.value,
-                          }))
-                        }
-                      />
-                      <input
-                        type="number"
-                        placeholder="Cost/seat"
-                        min="0"
-                        value={newRoomDraft.seat_cost}
-                        onChange={(e) =>
-                          setNewRoomDraft((d) => ({
-                            ...d,
-                            seat_cost: e.target.value,
-                          }))
-                        }
-                      />
-                      <button
-                        type="button"
-                        className="btn-row-icon btn-row-save"
-                        title="Add this room"
-                        disabled={savingRoomId === "new"}
-                        onClick={addNewRoomDirect}
-                      >
-                        <Check size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-row-icon btn-row-cancel"
-                        title="Cancel"
-                        disabled={savingRoomId === "new"}
-                        onClick={() => setAddingRoom(false)}
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => setAddingRoom(true)}
-                    >
-                      <Plus size={14} /> Add Room
-                    </button>
-                  )}
-                </div>
               ) : (
-                // Brand-new property — rooms are only saved once the property
-                // itself is created, so this stays a simple local-array editor
                 <div className="cottage-rooms">
                   <label>Rooms</label>
                   {rooms.map((room, i) => (
@@ -1573,6 +925,7 @@ export default function Properties() {
                         type="number"
                         placeholder="Seats"
                         min="1"
+                        style={{ margin: "0" }}
                         value={room.seat_capacity}
                         onChange={(e) =>
                           updateRoom(i, "seat_capacity", e.target.value)
@@ -1584,6 +937,7 @@ export default function Properties() {
                         placeholder="Cost/seat"
                         min="0"
                         value={room.seat_cost}
+                        style={{ margin: "0" }}
                         onChange={(e) =>
                           updateRoom(i, "seat_cost", e.target.value)
                         }
@@ -1609,21 +963,17 @@ export default function Properties() {
               <div className="facilities-section">
                 <label>Facilities</label>
                 <div className="facility-chips">
-                  {allFacilities.map((f) => {
-                    const Icon = FACILITY_ICONS[f.name];
+                  {FACILITY_OPTIONS.map((f) => {
+                    const Icon = FACILITY_ICONS[f];
                     return (
                       <button
-                        key={f.id}
+                        key={f}
                         type="button"
-                        className={`chip ${
-                          selectedFacilities.includes(f.name)
-                            ? "chip-active"
-                            : ""
-                        }`}
-                        onClick={() => toggleFacility(f.name)}
+                        className={`chip ${selectedFacilities.includes(f) ? "chip-active" : ""}`}
+                        onClick={() => toggleFacility(f)}
                       >
                         {Icon && <Icon size={16} />}
-                        {f.name}
+                        {f}
                       </button>
                     );
                   })}
@@ -1631,8 +981,284 @@ export default function Properties() {
               </div>
             </div>
           </div>
+
+          <div className="form-actions">
+            <button type="button" className="btn-secondary" onClick={resetForm}>
+              Reset
+            </button>
+            <button type="submit" className="btn-primary" disabled={submitting}>
+              {submitting
+                ? "Saving..."
+                : editingProperty
+                  ? "Update Property"
+                  : "Create Property"}
+            </button>
+          </div>
         </form>
       </Modal>
+
+      {/* Property Details Modal */}
+      <Modal
+        open={!!viewingProperty}
+        onClose={() => setViewingProperty(null)}
+        title={viewingProperty?.name}
+        subtitle={
+          viewingProperty
+            ? `${viewingProperty.address}${viewingProperty.city ? `, ${viewingProperty.city}` : ""}`
+            : ""
+        }
+        size="md"
+      >
+        {viewingProperty && (
+          <div className="property-details-modal">
+            <div className="detail-row">
+              <span className="detail-label">Type</span>
+              <span className="detail-value">
+                {viewingProperty.property_type_id === 1
+                  ? "Apartment"
+                  : "Cottage"}
+              </span>
+            </div>
+
+            <div className="detail-row">
+              <span className="detail-label">Status</span>
+              <span className="detail-value">
+                {viewingProperty.availability?.label || "Unknown"}
+              </span>
+            </div>
+
+            {viewingProperty.property_type_id === 1 ? (
+              <>
+                <div className="detail-row">
+                  <span className="detail-label">Monthly Rent</span>
+                  <span className="detail-value">
+                    ৳
+                    {viewingProperty.apartment_details?.monthly_rent?.toLocaleString()}
+                  </span>
+                </div>
+                {viewingProperty.apartment_details?.area_sqft && (
+                  <div className="detail-row">
+                    <span className="detail-label">Area</span>
+                    <span className="detail-value">
+                      {viewingProperty.apartment_details.area_sqft} sqft
+                    </span>
+                  </div>
+                )}
+                {viewingProperty.apartment_details?.security_deposit > 0 && (
+                  <div className="detail-row">
+                    <span className="detail-label">Security Deposit</span>
+                    <span className="detail-value">
+                      ৳{viewingProperty.apartment_details.security_deposit}
+                    </span>
+                  </div>
+                )}
+                {viewingProperty.apartment_rooms?.length > 0 && (
+                  <div className="detail-block">
+                    <span className="detail-label">Rooms</span>
+                    <div className="room-list">
+                      {viewingProperty.apartment_rooms.map((ar) => (
+                        <span key={ar.id} className="room-badge">
+                          {ar.room_types?.name}: {ar.count}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="detail-block">
+                <span className="detail-label">Rooms</span>
+                <div className="cottage-room-list">
+                  {viewingProperty.cottage_rooms?.map((r) => {
+                    const bookedSeats = (r.rentals || [])
+                      .filter((x) => x.status_id === 1)
+                      .reduce((sum, x) => sum + (x.seats_booked || 0), 0);
+                    const availableSeats = Math.max(
+                      (r.seat_capacity || 0) - bookedSeats,
+                      0,
+                    );
+                    return (
+                      <div key={r.id} className="cottage-room-item">
+                        <span>Room {r.room_number}</span>
+                        <span>
+                          {bookedSeats}/{r.seat_capacity} seats booked
+                        </span>
+                        <span>৳{r.seat_cost}/seat</span>
+                        <span
+                          className={`room-status ${
+                            availableSeats > 0 ? "available" : "occupied"
+                          }`}
+                        >
+                          {availableSeats > 0
+                            ? `${availableSeats} available`
+                            : "Fully occupied"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {viewingProperty.property_facilities?.length > 0 && (
+              <div className="detail-block">
+                <span className="detail-label">Facilities</span>
+                <div className="facility-tags">
+                  {viewingProperty.property_facilities.map((pf) => {
+                    const Icon = FACILITY_ICONS[pf.facilities?.name];
+                    return (
+                      <span key={pf.id} className="tag">
+                        {Icon && <Icon size={12} />}
+                        {pf.facilities?.name}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Properties Table */}
+      {loading ? (
+        <div className="loading-container">
+          <div className="loader"></div>
+          <p>Loading properties...</p>
+        </div>
+      ) : (
+        <div className="table-card">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Property</th>
+                <th>Type</th>
+                <th>Location</th>
+                <th>Price</th>
+                <th>Status</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredProperties.map((p) => {
+                const statusInfo = getStatusIconAndColor(
+                  p.availability?.status,
+                );
+                const StatusIcon = statusInfo.icon;
+
+                return (
+                  <tr key={p.id}>
+                    <td className="cell-title" data-label="Property">
+                      <div className="cell-primary">{p.name}</div>
+                      {p.property_facilities?.length > 0 && (
+                        <div className="cell-muted">
+                          {p.property_facilities.length} facilities
+                        </div>
+                      )}
+                    </td>
+                    <td data-label="Type">
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        {p.property_type_id === 1 ? (
+                          <Building2 size={14} />
+                        ) : (
+                          <Home size={14} />
+                        )}
+                        {p.property_type_id === 1 ? "Apartment" : "Cottage"}
+                      </span>
+                    </td>
+                    <td data-label="Location">
+                      <span className="cell-muted">
+                        {p.address}
+                        {p.city ? `, ${p.city}` : ""}
+                      </span>
+                    </td>
+                    <td data-label="Price">
+                      {p.property_type_id === 1
+                        ? `৳${p.apartment_details?.monthly_rent?.toLocaleString() ?? 0}/mo`
+                        : p.cottage_rooms?.length > 0
+                          ? `From ৳${Math.min(...p.cottage_rooms.map((r) => r.seat_cost))}/seat`
+                          : "—"}
+                    </td>
+                    <td data-label="Status">
+                      <span
+                        className="badge-pill"
+                        style={{
+                          backgroundColor: statusInfo.bg,
+                          color: statusInfo.color,
+                        }}
+                      >
+                        <StatusIcon size={12} />
+                        {p.availability?.label || "Unknown"}
+                      </span>
+                    </td>
+                    <td className="cell-actions-wrap" data-label="Actions">
+                      <div className="cell-actions">
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => setViewingProperty(p)}
+                          aria-label="View details"
+                          title="View details"
+                        >
+                          <Eye size={16} />
+                        </button>
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => handleEdit(p)}
+                          aria-label="Edit"
+                          title="Edit"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        <button
+                          className="table-icon-btn danger"
+                          onClick={() => handleDelete(p.id)}
+                          aria-label="Delete"
+                          title="Delete"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {filteredProperties.length === 0 && (
+            <div className="table-empty-state">
+              <Home size={40} style={{ marginBottom: 10, opacity: 0.5 }} />
+              <h3>No properties found</h3>
+              <p>
+                {searchTerm ||
+                filterType !== "all" ||
+                filterCity !== "all" ||
+                filterStatus !== "all"
+                  ? "Try adjusting your filters"
+                  : "Add your first property to get started"}
+              </p>
+              {(searchTerm ||
+                filterType !== "all" ||
+                filterCity !== "all" ||
+                filterStatus !== "all") && (
+                <button
+                  className="btn-secondary"
+                  style={{ marginTop: 12 }}
+                  onClick={clearFilters}
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

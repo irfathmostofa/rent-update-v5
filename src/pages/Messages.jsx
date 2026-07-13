@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
-import { useToast } from "../context/ToastContext";
+import {
+  BANGLA_DEFAULT_TEMPLATES,
+  TEMPLATE_VARIABLE_HINT,
+} from "../lib/messageTemplates";
 import {
   MessageSquare,
   Send,
@@ -36,7 +39,6 @@ function renderTemplate(content, vars) {
 
 export default function Messages() {
   const { user, isSuperAdmin } = useAuth();
-  const toast = useToast();
   const location = useLocation();
   const prefill = location.state;
 
@@ -53,9 +55,7 @@ export default function Messages() {
 
   // Template form fields
   const [templateType, setTemplateType] = useState("reminder");
-  const [content, setContent] = useState(
-    "Hi {tenant_name}, your rent of ৳{amount} was due on {due_date}. Please pay at your earliest convenience.",
-  );
+  const [content, setContent] = useState(BANGLA_DEFAULT_TEMPLATES.reminder);
 
   // Send message fields
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
@@ -205,14 +205,12 @@ export default function Messages() {
           .eq("id", editingTemplate.id);
         if (error) throw error;
         setSuccess("Template updated successfully!");
-        toast.success("Template updated");
       } else {
         const { error } = await supabase
           .from("message_templates")
           .insert(templateData);
         if (error) throw error;
         setSuccess("Template created successfully!");
-        toast.success("Template created");
       }
 
       setShowForm(false);
@@ -221,9 +219,40 @@ export default function Messages() {
       await loadData();
     } catch (error) {
       setError(error.message);
-      toast.error(error.message || "Could not save this template");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function seedBanglaDefaults() {
+    setError("");
+    setSuccess("");
+    try {
+      const existingTypes = new Set(templates.map((t) => t.template_type));
+      const missing = Object.keys(BANGLA_DEFAULT_TEMPLATES).filter(
+        (type) => !existingTypes.has(type),
+      );
+
+      if (missing.length === 0) {
+        setSuccess("You already have a template for every type.");
+        return;
+      }
+
+      const rows = missing.map((type) => ({
+        owner_id: user.id,
+        template_type: type,
+        content: BANGLA_DEFAULT_TEMPLATES[type],
+      }));
+
+      const { error } = await supabase.from("message_templates").insert(rows);
+      if (error) throw error;
+
+      setSuccess(
+        `Added ${missing.length} default Bangla template${missing.length > 1 ? "s" : ""}.`,
+      );
+      await loadData();
+    } catch (error) {
+      setError(error.message);
     }
   }
 
@@ -236,11 +265,9 @@ export default function Messages() {
         .eq("id", id);
       if (error) throw error;
       setSuccess("Template deleted successfully!");
-      toast.success("Template deleted");
       await loadData();
     } catch (error) {
       setError(error.message);
-      toast.error(error.message || "Could not delete this template");
     }
   }
 
@@ -251,11 +278,22 @@ export default function Messages() {
     setShowForm(true);
   }
 
+  function isDefaultTemplateContent(text) {
+    return Object.values(BANGLA_DEFAULT_TEMPLATES).includes(text);
+  }
+
+  function handleTemplateTypeChange(newType) {
+    setTemplateType(newType);
+    // Only auto-swap the content if it's still an untouched default —
+    // never overwrite something the user has actually typed.
+    if (!editingTemplate && isDefaultTemplateContent(content)) {
+      setContent(BANGLA_DEFAULT_TEMPLATES[newType] ?? "");
+    }
+  }
+
   function resetForm() {
     setTemplateType("reminder");
-    setContent(
-      "Hi {tenant_name}, your rent of ৳{amount} was due on {due_date}. Please pay at your earliest convenience.",
-    );
+    setContent(BANGLA_DEFAULT_TEMPLATES.reminder);
     setEditingTemplate(null);
     setError("");
     setSuccess("");
@@ -466,7 +504,7 @@ export default function Messages() {
                 Template Type
                 <select
                   value={templateType}
-                  onChange={(e) => setTemplateType(e.target.value)}
+                  onChange={(e) => handleTemplateTypeChange(e.target.value)}
                   required
                 >
                   <option value="reminder">Reminder</option>
@@ -479,9 +517,17 @@ export default function Messages() {
               <label>
                 Message Content
                 <div className="template-help">
-                  <small>
-                    Use {"{tenant_name}"}, {"{amount}"}, {"{due_date}"}
-                  </small>
+                  <small>Use {TEMPLATE_VARIABLE_HINT}</small>
+                  <button
+                    type="button"
+                    className="btn-link-reset-template"
+                    onClick={() =>
+                      setContent(BANGLA_DEFAULT_TEMPLATES[templateType] ?? "")
+                    }
+                  >
+                    <RefreshCw size={12} />
+                    Reset to Bangla default
+                  </button>
                 </div>
                 <textarea
                   value={content}
@@ -504,13 +550,7 @@ export default function Messages() {
             </div>
           </div>
           <div className="form-actions">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() =>
-                editingTemplate ? editTemplate(editingTemplate) : resetForm()
-              }
-            >
+            <button type="button" className="btn-secondary" onClick={resetForm}>
               Reset
             </button>
             <button type="submit" className="btn-primary" disabled={submitting}>
@@ -540,6 +580,14 @@ export default function Messages() {
             </div>
             <button className="btn-refresh" onClick={loadData}>
               <RefreshCw size={16} />
+            </button>
+            <button
+              className="btn-secondary"
+              style={{ whiteSpace: "nowrap" }}
+              onClick={seedBanglaDefaults}
+            >
+              <Zap size={16} />
+              Load Bangla Defaults
             </button>
           </div>
         </div>

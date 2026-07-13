@@ -23,17 +23,16 @@ import {
   AlertCircle,
   Building2,
 } from "lucide-react";
+import Modal from "../components/Modal";
 
 export default function Invoices() {
   const { user, isSuperAdmin } = useAuth();
   const [invoices, setInvoices] = useState([]);
   const [filteredInvoices, setFilteredInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [payingId, setPayingId] = useState(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("cash");
   const [showFilters, setShowFilters] = useState(false);
-  const [expandedInvoice, setExpandedInvoice] = useState(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [generatingId, setGeneratingId] = useState(null);
@@ -42,6 +41,12 @@ export default function Invoices() {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterPeriod, setFilterPeriod] = useState("all");
+
+  // Payment Modal
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [modalError, setModalError] = useState("");
 
   async function loadInvoices() {
     setLoading(true);
@@ -188,6 +193,10 @@ export default function Invoices() {
     );
   }
 
+  function getRemaining(invoice) {
+    return Number(invoice.amount_due) - totalPaid(invoice);
+  }
+
   function getStatusInfo(invoice) {
     if (invoice.is_paid) {
       return {
@@ -235,50 +244,71 @@ export default function Invoices() {
         .maybeSingle();
 
       if (error) throw error;
-      return !!data; // Returns true if next invoice exists
+      return !!data;
     } catch (error) {
       console.error("Error checking next invoice:", error);
-      return true; // Assume exists to prevent duplicate generation
+      return true;
     }
   }
 
-  async function recordPayment(invoice) {
-    setError("");
-    setSuccess("");
+  async function handleRecordPayment() {
+    if (!selectedInvoice) return;
+
+    setModalError("");
+    setIsSubmitting(true);
 
     if (!payAmount || parseFloat(payAmount) <= 0) {
-      setError("Please enter a valid payment amount");
+      setModalError("Please enter a valid payment amount");
+      setIsSubmitting(false);
+      return;
+    }
+
+    const remaining = getRemaining(selectedInvoice);
+    if (parseFloat(payAmount) > remaining) {
+      setModalError(
+        `Payment amount cannot exceed remaining balance of ${formatCurrency(remaining)}`,
+      );
+      setIsSubmitting(false);
       return;
     }
 
     try {
       const { error } = await supabase.from("payments").insert({
-        invoice_id: invoice.id,
-        amount_paid: payAmount,
+        invoice_id: selectedInvoice.id,
+        amount_paid: parseFloat(payAmount),
         payment_method: payMethod,
-        note: `Payment for invoice ${invoice.id.slice(0, 8)}`,
+        note: `Payment for invoice ${selectedInvoice.id.slice(0, 8)}`,
       });
 
       if (error) throw error;
 
-      const newTotal = totalPaid(invoice) + Number(payAmount);
-      if (newTotal >= Number(invoice.amount_due)) {
+      const newTotal = totalPaid(selectedInvoice) + parseFloat(payAmount);
+      if (newTotal >= Number(selectedInvoice.amount_due)) {
         await supabase
           .from("invoices")
           .update({ is_paid: true })
-          .eq("id", invoice.id);
+          .eq("id", selectedInvoice.id);
         setSuccess("Invoice fully paid!");
       } else {
         setSuccess(
-          `Payment recorded. Remaining: ৳${(Number(invoice.amount_due) - newTotal).toLocaleString()}`,
+          `Payment recorded. Remaining: ${formatCurrency(Number(selectedInvoice.amount_due) - newTotal)}`,
         );
       }
 
-      setPayingId(null);
+      // Close modal and refresh
+      setShowPaymentModal(false);
+      setSelectedInvoice(null);
       setPayAmount("");
+      setModalError("");
+      setIsSubmitting(false);
+
       await loadInvoices();
+
+      // Show success message briefly
+      setTimeout(() => setSuccess(""), 5000);
     } catch (error) {
-      setError(error.message);
+      setModalError(error.message);
+      setIsSubmitting(false);
     }
   }
 
@@ -288,7 +318,6 @@ export default function Invoices() {
     setGeneratingId(invoice.id);
 
     try {
-      // Check if next invoice already exists
       const nextExists = await checkNextInvoiceExists(invoice);
       if (nextExists) {
         setError("Next month's invoice already exists for this rental");
@@ -345,21 +374,6 @@ export default function Invoices() {
     setFilterPeriod("all");
   }
 
-  function toggleExpand(invoiceId) {
-    setExpandedInvoice(expandedInvoice === invoiceId ? null : invoiceId);
-  }
-
-  function getPaymentMethodIcon(method) {
-    const icons = {
-      cash: "💵",
-      bkash: "📱",
-      nagad: "📱",
-      bank: "🏦",
-    };
-    return icons[method] || "💳";
-  }
-
-  // Check if a rental has a next invoice already
   function hasNextInvoice(invoice) {
     const prevStart = new Date(invoice.period_start);
     const nextStart = new Date(prevStart);
@@ -373,7 +387,6 @@ export default function Invoices() {
     );
   }
 
-  // Get the latest invoice for a rental to check if we should show the button
   function getLatestInvoiceForRental(rentalId) {
     const rentalInvoices = invoices.filter((inv) => inv.rental_id === rentalId);
     return rentalInvoices.length > 0
@@ -399,6 +412,21 @@ export default function Invoices() {
     ),
     totalPaidAmount: filteredInvoices.reduce((sum, i) => sum + totalPaid(i), 0),
   };
+
+  // Helper to format currency
+  function formatCurrency(amount) {
+    return `৳${amount?.toLocaleString() || 0}`;
+  }
+
+  // Open payment modal
+  function openPaymentModal(invoice) {
+    setSelectedInvoice(invoice);
+    const remaining = getRemaining(invoice);
+    setPayAmount(String(remaining > 0 ? remaining : invoice.amount_due));
+    setPayMethod("cash");
+    setModalError("");
+    setShowPaymentModal(true);
+  }
 
   if (loading) {
     return (
@@ -467,7 +495,7 @@ export default function Invoices() {
           </div>
           <div className="summary-info">
             <span className="summary-value">
-              ৳{summary.totalPaidAmount.toLocaleString()}
+              {formatCurrency(summary.totalPaidAmount)}
             </span>
             <span className="summary-label">Total Collected</span>
           </div>
@@ -582,295 +610,199 @@ export default function Invoices() {
       {error && <div className="error-message">{error}</div>}
       {success && <div className="success-message">{success}</div>}
 
-      {/* Invoices Grid */}
-      <div className="invoices-grid">
-        {filteredInvoices.map((invoice) => {
-          const status = getStatusInfo(invoice);
-          const StatusIcon = status.icon;
-          const paid = totalPaid(invoice);
-          const remaining = Number(invoice.amount_due) - paid;
-          const dueDate = new Date(invoice.due_date);
-          const daysUntilDue = Math.ceil(
-            (dueDate - new Date()) / (1000 * 60 * 60 * 24),
-          );
+      {/* Invoices Table */}
+      <div className="table-card">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Tenant</th>
+              <th>Property</th>
+              <th>Period</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th className="col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredInvoices.map((invoice) => {
+              const status = getStatusInfo(invoice);
+              const StatusIcon = status.icon;
+              const paid = totalPaid(invoice);
+              const remaining = getRemaining(invoice);
+              const dueDate = new Date(invoice.due_date);
+              const daysUntilDue = Math.ceil(
+                (dueDate - new Date()) / (1000 * 60 * 60 * 24),
+              );
 
-          // Check if this is the latest invoice for this rental
-          const latestInvoice = getLatestInvoiceForRental(invoice.rental_id);
-          const isLatest = latestInvoice?.id === invoice.id;
+              const latestInvoice = getLatestInvoiceForRental(
+                invoice.rental_id,
+              );
+              const isLatest = latestInvoice?.id === invoice.id;
+              const hasNext = hasNextInvoice(invoice);
+              const showGenerateButton =
+                invoice.is_paid && isLatest && !hasNext;
 
-          // Check if next invoice already exists
-          const hasNext = hasNextInvoice(invoice);
-
-          // Only show "Generate Next" button if:
-          // 1. Invoice is paid
-          // 2. This is the latest invoice for the rental
-          // 3. No next invoice exists yet
-          const showGenerateButton = invoice.is_paid && isLatest && !hasNext;
-
-          return (
-            <div className="invoice-card" key={invoice.id}>
-              <div className="invoice-card-header">
-                <div className="tenant-info">
-                  <User size={16} />
-                  <strong>
-                    {invoice.rentals?.tenants?.full_name || "Unknown"}
-                  </strong>
-                </div>
-                <div
-                  className="invoice-status"
-                  style={{
-                    backgroundColor: status.bg,
-                    padding: "4px 12px",
-                    borderRadius: "12px",
-                    color: status.color,
-                    fontWeight: 600,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    fontSize: "12px",
-                  }}
-                >
-                  <StatusIcon size={14} />
-                  <span>{status.label}</span>
-                </div>
-              </div>
-
-              <div className="invoice-card-body">
-                <div className="property-info">
-                  <Building2 size={14} />
-                  <span>{invoice.rentals?.properties?.name || "Property"}</span>
-                </div>
-
-                <div className="invoice-details">
-                  <div className="detail-item">
-                    <Calendar size={14} />
-                    <span>
-                      {invoice.period_start} → {invoice.period_end}
-                    </span>
-                  </div>
-                  <div className="detail-item">
-                    <Clock size={14} />
-                    <span>
+              return (
+                <tr key={invoice.id}>
+                  <td className="cell-title" data-label="Tenant">
+                    <div className="cell-primary">
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <User
+                          size={16}
+                          style={{ color: "var(--text-secondary)" }}
+                        />
+                        {invoice.rentals?.tenants?.full_name || "Unknown"}
+                      </div>
+                      {invoice.rentals?.tenants?.phone_number && (
+                        <div
+                          className="cell-muted"
+                          style={{ fontSize: "12px", marginTop: "2px" }}
+                        >
+                          <Phone
+                            size={12}
+                            style={{ display: "inline", marginRight: "4px" }}
+                          />
+                          {invoice.rentals.tenants.phone_number}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td data-label="Property">
+                    <div>
+                      <Building2
+                        size={14}
+                        style={{ display: "inline", marginRight: "4px" }}
+                      />
+                      {invoice.rentals?.properties?.name || "Property"}
+                    </div>
+                    <div className="cell-muted" style={{ fontSize: "12px" }}>
+                      {invoice.rentals?.properties?.address || ""}
+                    </div>
+                  </td>
+                  <td data-label="Period">
+                    <div>
+                      <Calendar
+                        size={14}
+                        style={{ display: "inline", marginRight: "4px" }}
+                      />
+                      {invoice.period_start}
+                    </div>
+                    <div className="cell-muted" style={{ fontSize: "12px" }}>
+                      → {invoice.period_end}
+                    </div>
+                    <div
+                      className="cell-muted"
+                      style={{ fontSize: "11px", marginTop: "2px" }}
+                    >
                       Due: {invoice.due_date}
                       {!invoice.is_paid && daysUntilDue > 0 && (
-                        <span className="days-until">
+                        <span style={{ color: "var(--text-secondary)" }}>
                           {" "}
-                          ({daysUntilDue} days left)
+                          ({daysUntilDue}d left)
                         </span>
                       )}
                       {!invoice.is_paid && daysUntilDue <= 0 && (
-                        <span className="days-overdue">
+                        <span style={{ color: "var(--danger)" }}>
                           {" "}
-                          (Overdue by {Math.abs(daysUntilDue)} days)
+                          (Overdue)
                         </span>
                       )}
-                    </span>
-                  </div>
-                  {invoice.rentals?.tenants?.phone_number && (
-                    <div className="detail-item">
-                      <Phone size={14} />
-                      <span>{invoice.rentals.tenants.phone_number}</span>
                     </div>
-                  )}
-                </div>
-
-                <div className="amount-section">
-                  <div className="amount-due">
-                    <span className="label">Amount Due</span>
-                    <span className="value">
-                      ৳{Number(invoice.amount_due).toLocaleString()}
-                    </span>
-                  </div>
-                  {paid > 0 && (
-                    <>
-                      <div className="amount-paid">
-                        <span className="label">Paid</span>
-                        <span className="value paid">
-                          ৳{paid.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="amount-remaining">
-                        <span className="label">Remaining</span>
-                        <span
-                          className={`value ${remaining > 0 ? "remaining" : "settled"}`}
-                        >
-                          {remaining > 0
-                            ? `৳${remaining.toLocaleString()}`
-                            : "Settled"}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {invoice.payments?.length > 0 && (
-                  <div className="payment-history">
-                    <small>Recent Payments:</small>
-                    {invoice.payments.slice(0, 3).map((payment, idx) => (
-                      <div key={idx} className="payment-item">
-                        <span>
-                          {getPaymentMethodIcon(payment.payment_method)}{" "}
-                          {payment.payment_method}
-                        </span>
-                        <span>
-                          ৳{Number(payment.amount_paid).toLocaleString()}
-                        </span>
-                        <span className="payment-date">
-                          {new Date(payment.paid_at).toLocaleDateString()}
-                        </span>
-                      </div>
-                    ))}
-                    {invoice.payments.length > 3 && (
-                      <span className="more-payments">
-                        +{invoice.payments.length - 3} more
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* Show indicator if next invoice exists */}
-                {!showGenerateButton &&
-                  invoice.is_paid &&
-                  isLatest &&
-                  hasNext && (
-                    <div className="next-invoice-indicator">
-                      <CheckCircle size={14} color="#22c55e" />
-                      <span>Next month's invoice already generated</span>
+                  </td>
+                  <td data-label="Amount">
+                    <div>
+                      <strong style={{ fontSize: "16px" }}>
+                        {formatCurrency(invoice.amount_due)}
+                      </strong>
                     </div>
-                  )}
-
-                {!showGenerateButton && invoice.is_paid && !isLatest && (
-                  <div className="next-invoice-indicator">
-                    <Clock size={14} color="#6b7280" />
-                    <span>Not the latest invoice</span>
-                  </div>
-                )}
-
-                {/* Expanded details */}
-                {expandedInvoice === invoice.id && (
-                  <div className="invoice-expanded">
-                    <div className="rental-details">
-                      <h5>Rental Details</h5>
-                      <p>
-                        <strong>Monthly Rent:</strong> ৳
-                        {invoice.rentals?.monthly_rent?.toLocaleString()}
-                      </p>
-                      <p>
-                        <strong>Started:</strong> {invoice.rentals?.start_date}
-                      </p>
-                      {invoice.rentals?.end_date && (
-                        <p>
-                          <strong>Ended:</strong> {invoice.rentals?.end_date}
-                        </p>
-                      )}
-                      {invoice.rentals?.properties?.address && (
-                        <p>
-                          <strong>Address:</strong>{" "}
-                          {invoice.rentals.properties.address}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="invoice-card-footer">
-                <button
-                  className="btn-expand"
-                  onClick={() => toggleExpand(invoice.id)}
-                >
-                  {expandedInvoice === invoice.id ? (
-                    <ChevronUp size={16} />
-                  ) : (
-                    <ChevronDown size={16} />
-                  )}
-                  {expandedInvoice === invoice.id
-                    ? "Show Less"
-                    : "Show Details"}
-                </button>
-
-                <div className="invoice-actions">
-                  {!invoice.is_paid && (
-                    <>
-                      {payingId === invoice.id ? (
-                        <div className="payment-form">
-                          <input
-                            type="number"
-                            placeholder="Amount"
-                            value={payAmount}
-                            onChange={(e) => setPayAmount(e.target.value)}
-                            className="payment-input"
-                          />
-                          <select
-                            value={payMethod}
-                            onChange={(e) => setPayMethod(e.target.value)}
-                            className="payment-select"
-                          >
-                            <option value="cash">Cash</option>
-                            <option value="bkash">bKash</option>
-                            <option value="nagad">Nagad</option>
-                            <option value="bank">Bank</option>
-                          </select>
-                          <button
-                            className="btn-confirm"
-                            onClick={() => recordPayment(invoice)}
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            className="btn-cancel"
-                            onClick={() => setPayingId(null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
+                    <div className="cell-muted" style={{ fontSize: "12px" }}>
+                      {paid > 0 ? (
+                        <>
+                          Paid: {formatCurrency(paid)}
+                          {remaining > 0 && (
+                            <span style={{ color: "var(--danger)" }}>
+                              {" "}
+                              • Remaining: {formatCurrency(remaining)}
+                            </span>
+                          )}
+                        </>
                       ) : (
+                        "No payments"
+                      )}
+                    </div>
+                  </td>
+                  <td data-label="Status">
+                    <span
+                      className="badge-pill"
+                      style={{
+                        backgroundColor: status.bg,
+                        color: status.color,
+                      }}
+                    >
+                      <StatusIcon size={12} />
+                      {status.label}
+                    </span>
+                    {invoice.payments?.length > 0 && (
+                      <div
+                        className="cell-muted"
+                        style={{ fontSize: "11px", marginTop: "4px" }}
+                      >
+                        {invoice.payments.length} payment(s)
+                      </div>
+                    )}
+                  </td>
+                  <td className="cell-actions-wrap" data-label="Actions">
+                    <div className="cell-actions">
+                      {!invoice.is_paid && (
                         <button
-                          className="btn-pay"
-                          onClick={() => {
-                            setPayingId(invoice.id);
-                            setPayAmount(
-                              String(
-                                remaining > 0 ? remaining : invoice.amount_due,
-                              ),
-                            );
-                          }}
+                          className="table-icon-btn"
+                          onClick={() => openPaymentModal(invoice)}
+                          aria-label="Pay"
+                          title="Pay"
+                          style={{ color: "var(--success)" }}
                         >
-                          <CreditCard size={16} />
-                          Pay Now
+                          {/* <CreditCard size={16} /> */}Pay
                         </button>
                       )}
-                    </>
-                  )}
 
-                  {showGenerateButton && (
-                    <button
-                      className="btn-generate"
-                      onClick={() => generateNextInvoice(invoice)}
-                      disabled={generatingId === invoice.id}
-                    >
-                      <Plus size={16} />
-                      {generatingId === invoice.id
-                        ? "Generating..."
-                        : "Next Month"}
-                    </button>
-                  )}
+                      {showGenerateButton && (
+                        <button
+                          className="table-icon-btn"
+                          onClick={() => generateNextInvoice(invoice)}
+                          disabled={generatingId === invoice.id}
+                          aria-label="Generate next"
+                          title="Generate next month"
+                          style={{ color: "var(--accent-color)" }}
+                        >
+                          <Plus size={16} />
+                        </button>
+                      )}
 
-                  <button
-                    className="btn-delete"
-                    onClick={() => deleteInvoice(invoice.id)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+                      <button
+                        className="table-icon-btn danger"
+                        onClick={() => deleteInvoice(invoice.id)}
+                        aria-label="Delete"
+                        title="Delete"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
 
         {filteredInvoices.length === 0 && (
-          <div className="empty-state">
-            <CreditCard size={48} />
+          <div className="table-empty-state">
+            <CreditCard size={40} style={{ marginBottom: 10, opacity: 0.5 }} />
             <h3>No invoices found</h3>
             <p>
               {searchTerm || filterStatus !== "all" || filterPeriod !== "all"
@@ -880,7 +812,11 @@ export default function Invoices() {
             {(searchTerm ||
               filterStatus !== "all" ||
               filterPeriod !== "all") && (
-              <button className="btn-secondary" onClick={clearFilters}>
+              <button
+                className="btn-secondary"
+                style={{ marginTop: 12 }}
+                onClick={clearFilters}
+              >
                 Clear Filters
               </button>
             )}
@@ -888,7 +824,203 @@ export default function Invoices() {
         )}
       </div>
 
-  
+      {/* Payment Modal */}
+      <Modal
+        open={showPaymentModal}
+        onClose={() => {
+          setShowPaymentModal(false);
+          setSelectedInvoice(null);
+          setPayAmount("");
+          setModalError("");
+          setIsSubmitting(false);
+        }}
+        title="Record Payment"
+        subtitle={
+          selectedInvoice
+            ? `Invoice for ${selectedInvoice.rentals?.tenants?.full_name || "tenant"}`
+            : ""
+        }
+        size="md"
+        footer={
+          <div
+            style={{
+              display: "flex",
+              gap: "12px",
+              width: "100%",
+              justifyContent: "flex-end",
+            }}
+          >
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setShowPaymentModal(false);
+                setSelectedInvoice(null);
+                setPayAmount("");
+                setModalError("");
+                setIsSubmitting(false);
+              }}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={handleRecordPayment}
+              disabled={
+                isSubmitting || !payAmount || parseFloat(payAmount) <= 0
+              }
+            >
+              {isSubmitting ? "Processing..." : "Record Payment"}
+            </button>
+          </div>
+        }
+      >
+        {selectedInvoice && (
+          <div className="payment-form-modal">
+            {modalError && <div className="error-message">{modalError}</div>}
+
+            <div
+              className="payment-details-summary"
+              style={{
+                marginBottom: "20px",
+                padding: "16px",
+                background: "var(--bg-primary)",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-color)",
+              }}
+            >
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Invoice Amount
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ fontWeight: "bold" }}
+                >
+                  {formatCurrency(selectedInvoice.amount_due)}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Total Paid
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ color: "var(--success)", fontWeight: "bold" }}
+                >
+                  {formatCurrency(totalPaid(selectedInvoice))}
+                </span>
+              </div>
+              <div
+                className="payment-summary-row"
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  fontWeight: "bold",
+                }}
+              >
+                <span
+                  className="payment-summary-label"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Remaining
+                </span>
+                <span
+                  className="payment-summary-value"
+                  style={{ color: "var(--danger)" }}
+                >
+                  {formatCurrency(getRemaining(selectedInvoice))}
+                </span>
+              </div>
+            </div>
+
+            <div className="payment-form-fields">
+              <div className="form-group" style={{ marginBottom: "16px" }}>
+                <label
+                  style={{
+                    display: "block",
+                    marginBottom: "8px",
+                    fontWeight: "500",
+                  }}
+                >
+                  Payment Amount *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max={getRemaining(selectedInvoice)}
+                  step="1"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  placeholder="Enter amount"
+                  className="customInput"
+                  style={{ width: "100%" }}
+                  disabled={isSubmitting}
+                />
+                <small
+                  style={{
+                    display: "block",
+                    marginTop: "4px",
+                    color: "var(--text-secondary)",
+                    fontSize: "12px",
+                  }}
+                >
+                  Max: {formatCurrency(getRemaining(selectedInvoice))}
+                </small>
+              </div>
+
+              <div className="form-group">
+                <label
+                  style={{
+                    display: "block",
+                    marginBottom: "8px",
+                    fontWeight: "500",
+                  }}
+                >
+                  Payment Method *
+                </label>
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="customInput"
+                  style={{ width: "100%" }}
+                  disabled={isSubmitting}
+                >
+                  <option value="cash">💵 Cash</option>
+                  <option value="bkash">📱 bKash</option>
+                  <option value="nagad">📱 Nagad</option>
+                  <option value="bank">🏦 Bank Transfer</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

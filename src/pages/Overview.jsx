@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
+import QuickActions from "../components/QuickActions";
 import {
   Building2,
   Users,
@@ -549,6 +550,9 @@ export default function Overview() {
             : "Here's a summary of your property management activities"}
         </p>
       </div>
+
+      {/* Quick Actions */}
+      <QuickActions onDataChanged={loadDashboardData} />
 
       {/* Stats Cards */}
       <div className="stats-grid">
