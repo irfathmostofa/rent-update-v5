@@ -5,7 +5,9 @@ import { useAuth } from "../context/AuthContext";
 import {
   BANGLA_DEFAULT_TEMPLATES,
   TEMPLATE_VARIABLE_HINT,
+  renderTemplate,
 } from "../lib/messageTemplates";
+import Modal from "../components/Modal";
 import {
   MessageSquare,
   Send,
@@ -31,11 +33,12 @@ import {
   Mail,
   Zap,
   Users,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  List,
 } from "lucide-react";
-
-function renderTemplate(content, vars) {
-  return content.replace(/{(\w+)}/g, (_, key) => vars[key] ?? `{${key}}`);
-}
 
 export default function Messages() {
   const { user, isSuperAdmin } = useAuth();
@@ -67,40 +70,82 @@ export default function Messages() {
   const [showFilters, setShowFilters] = useState(false);
   const [tenantSearch, setTenantSearch] = useState("");
 
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const [logsPerPage] = useState(10);
+  const [totalLogs, setTotalLogs] = useState(0);
+
+  // Modal states
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [templateModalMode, setTemplateModalMode] = useState("view"); // "view" | "edit" | "create"
+
+  // Tenant rental & property details
+  const [selectedRental, setSelectedRental] = useState(null);
+  const [selectedProperty, setSelectedProperty] = useState(null);
+
   // Preview variables
   const [previewVars, setPreviewVars] = useState({
     tenant_name: prefill?.tenantName ?? "",
     amount: prefill?.amount ?? "",
     due_date: prefill?.dueDate ?? "",
+    property_name: "",
+    days_overdue: "",
   });
 
   // Template search
   const [templateSearch, setTemplateSearch] = useState("");
 
+  // View mode for templates
+  const [templateViewMode, setTemplateViewMode] = useState("grid"); // "grid" | "list"
+
   async function loadData() {
     setLoading(true);
     try {
-      const [{ data: t }, { data: l }, { data: tenantsData }] =
-        await Promise.all([
-          supabase
-            .from("message_templates")
-            .select("*")
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("message_logs")
-            .select("*")
-            .order("sent_at", { ascending: false })
-            .limit(50),
-          supabase
-            .from("tenants")
-            .select("id, full_name, phone_number, email")
-            .eq("owner_id", user.id)
-            .order("full_name", { ascending: true }),
-        ]);
+      const [{ data: t }, { data: tenantsData }] = await Promise.all([
+        supabase
+          .from("message_templates")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("tenants")
+          .select(`
+            id, 
+            full_name, 
+            phone_number, 
+            email,
+            rentals(
+              id,
+              property_id,
+              cottage_room_id,
+              monthly_rent,
+              start_date,
+              due_day_of_month,
+              status_id,
+              properties(
+                id,
+                name,
+                address,
+                city,
+                property_type_id
+              ),
+              cottage_rooms(
+                id,
+                room_number,
+                seat_capacity,
+                seat_cost
+              )
+            )
+          `)
+          .eq("owner_id", user.id)
+          .order("full_name", { ascending: true }),
+      ]);
+      
       setTemplates(t ?? []);
       setFilteredTemplates(t ?? []);
-      setLogs(l ?? []);
       setTenants(tenantsData ?? []);
+
+      // Load logs with pagination
+      await loadLogs();
 
       // If prefill has phone, try to find matching tenant
       if (prefill?.phone) {
@@ -110,11 +155,47 @@ export default function Messages() {
         if (matchingTenant) {
           setSelectedTenantId(matchingTenant.id);
           setPhone(matchingTenant.phone_number);
-          setPreviewVars({
-            tenant_name: matchingTenant.full_name,
-            amount: prefill?.amount ?? "",
-            due_date: prefill?.dueDate ?? "",
-          });
+          
+          const activeRental = matchingTenant.rentals?.find(
+            (r) => r.status_id === 1
+          );
+          
+          if (activeRental) {
+            setSelectedRental(activeRental);
+            
+            let propertyName = "";
+            if (activeRental.properties) {
+              propertyName = activeRental.properties.name;
+              setSelectedProperty(activeRental.properties);
+            } else if (activeRental.cottage_rooms) {
+              const { data: cottageRoom } = await supabase
+                .from("cottage_rooms")
+                .select(`
+                  *,
+                  properties(
+                    id,
+                    name,
+                    address,
+                    city
+                  )
+                `)
+                .eq("id", activeRental.cottage_room_id)
+                .single();
+              
+              if (cottageRoom?.properties) {
+                propertyName = `${cottageRoom.properties.name} - Room ${cottageRoom.room_number}`;
+                setSelectedProperty(cottageRoom.properties);
+              }
+            }
+            
+            setPreviewVars({
+              tenant_name: matchingTenant.full_name,
+              amount: prefill?.amount ?? activeRental.monthly_rent ?? "",
+              due_date: prefill?.dueDate ?? "",
+              property_name: propertyName,
+              days_overdue: prefill?.days_overdue ?? "",
+            });
+          }
         }
       }
     } catch (error) {
@@ -125,9 +206,43 @@ export default function Messages() {
     }
   }
 
+  async function loadLogs() {
+    try {
+      // Get total count
+      const { count, error: countError } = await supabase
+        .from("message_logs")
+        .select("*", { count: "exact", head: true });
+
+      if (countError) throw countError;
+      setTotalLogs(count || 0);
+
+      // Get paginated data
+      const from = (currentPage - 1) * logsPerPage;
+      const to = from + logsPerPage - 1;
+
+      const { data: l, error } = await supabase
+        .from("message_logs")
+        .select("*")
+        .order("sent_at", { ascending: false })
+        .range(from, to);
+
+      if (error) throw error;
+      setLogs(l ?? []);
+    } catch (error) {
+      console.error("Error loading logs:", error);
+    }
+  }
+
   useEffect(() => {
     loadData();
   }, []);
+
+  // Reload logs when page changes
+  useEffect(() => {
+    if (!loading) {
+      loadLogs();
+    }
+  }, [currentPage]);
 
   // Filter templates
   useEffect(() => {
@@ -172,14 +287,81 @@ export default function Messages() {
   });
 
   // Handle tenant selection
-  function handleTenantSelect(tenantId) {
+  async function handleTenantSelect(tenantId) {
     const tenant = tenants.find((t) => t.id === tenantId);
-    if (tenant) {
-      setSelectedTenantId(tenantId);
-      setPhone(tenant.phone_number);
+    if (!tenant) return;
+
+    setSelectedTenantId(tenantId);
+    setPhone(tenant.phone_number);
+
+    const activeRental = tenant.rentals?.find((r) => r.status_id === 1);
+    
+    if (activeRental) {
+      setSelectedRental(activeRental);
+      
+      let propertyName = "";
+      
+      if (activeRental.properties) {
+        propertyName = activeRental.properties.name;
+        setSelectedProperty(activeRental.properties);
+      } else if (activeRental.cottage_room_id) {
+        try {
+          const { data: cottageRoom, error } = await supabase
+            .from("cottage_rooms")
+            .select(`
+              *,
+              properties(
+                id,
+                name,
+                address,
+                city
+              )
+            `)
+            .eq("id", activeRental.cottage_room_id)
+            .single();
+          
+          if (!error && cottageRoom?.properties) {
+            propertyName = `${cottageRoom.properties.name} - Room ${cottageRoom.room_number}`;
+            setSelectedProperty(cottageRoom.properties);
+          }
+        } catch (err) {
+          console.error("Error fetching cottage room:", err);
+        }
+      }
+      
       setPreviewVars((prev) => ({
         ...prev,
         tenant_name: tenant.full_name,
+        amount: prev.amount || activeRental.monthly_rent?.toString() || "",
+        property_name: propertyName,
+      }));
+      
+      if (prefill?.invoiceId) {
+        try {
+          const { data: invoice } = await supabase
+            .from("invoices")
+            .select("due_date, amount_due")
+            .eq("id", prefill.invoiceId)
+            .single();
+          
+          if (invoice) {
+            setPreviewVars((prev) => ({
+              ...prev,
+              amount: invoice.amount_due?.toString() || prev.amount,
+              due_date: invoice.due_date || prev.due_date,
+            }));
+          }
+        } catch (err) {
+          console.error("Error fetching invoice:", err);
+        }
+      }
+    } else {
+      setSelectedRental(null);
+      setSelectedProperty(null);
+      setPreviewVars((prev) => ({
+        ...prev,
+        tenant_name: tenant.full_name,
+        property_name: "",
       }));
     }
   }
@@ -213,7 +395,7 @@ export default function Messages() {
         setSuccess("Template created successfully!");
       }
 
-      setShowForm(false);
+      setShowTemplateModal(false);
       setEditingTemplate(null);
       resetForm();
       await loadData();
@@ -275,7 +457,14 @@ export default function Messages() {
     setEditingTemplate(template);
     setTemplateType(template.template_type);
     setContent(template.content);
-    setShowForm(true);
+    setTemplateModalMode("edit");
+    setShowTemplateModal(true);
+  }
+
+  function openCreateTemplate() {
+    resetForm();
+    setTemplateModalMode("create");
+    setShowTemplateModal(true);
   }
 
   function isDefaultTemplateContent(text) {
@@ -284,8 +473,6 @@ export default function Messages() {
 
   function handleTemplateTypeChange(newType) {
     setTemplateType(newType);
-    // Only auto-swap the content if it's still an untouched default —
-    // never overwrite something the user has actually typed.
     if (!editingTemplate && isDefaultTemplateContent(content)) {
       setContent(BANGLA_DEFAULT_TEMPLATES[newType] ?? "");
     }
@@ -303,7 +490,8 @@ export default function Messages() {
     setEditingTemplate(null);
     setTemplateType(template.template_type);
     setContent(template.content);
-    setShowForm(true);
+    setTemplateModalMode("create");
+    setShowTemplateModal(true);
     setSuccess("Template duplicated! Edit and save to create a new one.");
   }
 
@@ -314,9 +502,22 @@ export default function Messages() {
   }
 
   const selectedTemplate = templates.find((t) => t.id === selectedTemplateId);
-  const finalMessage = selectedTemplate
-    ? renderTemplate(selectedTemplate.content, previewVars)
-    : "";
+  
+  const getFinalMessage = () => {
+    if (!selectedTemplate) return "";
+    
+    const vars = {
+      tenant_name: previewVars.tenant_name || "বাসিন্দা",
+      amount: previewVars.amount || "০",
+      due_date: previewVars.due_date || "তারিখ",
+      property_name: previewVars.property_name || "সম্পত্তি",
+      days_overdue: previewVars.days_overdue || "০",
+    };
+    
+    return renderTemplate(selectedTemplate.content, vars);
+  };
+
+  const finalMessage = getFinalMessage();
 
   async function sendViaWhatsApp() {
     if (!selectedTemplate || !phone) {
@@ -329,11 +530,13 @@ export default function Messages() {
     setSuccess("");
 
     try {
-      // Get rental_id and invoice_id if available from prefill or find active rental
       let rentalId = prefill?.rentalId ?? null;
       let invoiceId = prefill?.invoiceId ?? null;
 
-      // If no rental_id but we have a tenant, try to find active rental
+      if (!rentalId && selectedRental) {
+        rentalId = selectedRental.id;
+      }
+
       if (!rentalId && selectedTenantId) {
         const { data: rentalData } = await supabase
           .from("rentals")
@@ -364,7 +567,7 @@ export default function Messages() {
         "_blank",
       );
       setSuccess("Message sent successfully!");
-      await loadData();
+      await loadLogs();
     } catch (error) {
       setError(error.message);
     } finally {
@@ -385,6 +588,10 @@ export default function Messages() {
     try {
       let rentalId = prefill?.rentalId ?? null;
       let invoiceId = prefill?.invoiceId ?? null;
+
+      if (!rentalId && selectedRental) {
+        rentalId = selectedRental.id;
+      }
 
       if (!rentalId && selectedTenantId) {
         const { data: rentalData } = await supabase
@@ -409,8 +616,8 @@ export default function Messages() {
       });
 
       if (error) throw error;
-      setSuccess("SMS logged successfully! (SMS integration would send here)");
-      await loadData();
+      setSuccess("SMS logged successfully!");
+      await loadLogs();
     } catch (error) {
       setError(error.message);
     } finally {
@@ -461,6 +668,14 @@ export default function Messages() {
     return channel === "whatsapp" ? "💬" : "📱";
   }
 
+  // Pagination controls
+  const totalPages = Math.ceil(totalLogs / logsPerPage);
+
+  function goToPage(page) {
+    if (page < 1 || page > totalPages) return;
+    setCurrentPage(page);
+  }
+
   if (loading) {
     return (
       <div className="loading-container">
@@ -481,90 +696,17 @@ export default function Messages() {
         </div>
         <button
           className="btn-primary"
-          onClick={() => {
-            resetForm();
-            setShowForm(!showForm);
-          }}
+          onClick={openCreateTemplate}
         >
-          {showForm ? <X size={20} /> : <Plus size={20} />}
-          {showForm ? "Cancel" : "New Template"}
+          <Plus size={20} />
+          New Template
         </button>
       </div>
 
       {error && <div className="error-message">{error}</div>}
       {success && <div className="success-message">{success}</div>}
 
-      {/* Template Form */}
-      {showForm && (
-        <form className="template-form" onSubmit={saveTemplate}>
-          <div className="form-grid">
-            <div className="form-section">
-              <h4>{editingTemplate ? "Edit Template" : "Create Template"}</h4>
-              <label>
-                Template Type
-                <select
-                  value={templateType}
-                  onChange={(e) => handleTemplateTypeChange(e.target.value)}
-                  required
-                >
-                  <option value="reminder">Reminder</option>
-                  <option value="invoice">Invoice</option>
-                  <option value="overdue">Overdue</option>
-                  <option value="welcome">Welcome</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </label>
-              <label>
-                Message Content
-                <div className="template-help">
-                  <small>Use {TEMPLATE_VARIABLE_HINT}</small>
-                  <button
-                    type="button"
-                    className="btn-link-reset-template"
-                    onClick={() =>
-                      setContent(BANGLA_DEFAULT_TEMPLATES[templateType] ?? "")
-                    }
-                  >
-                    <RefreshCw size={12} />
-                    Reset to Bangla default
-                  </button>
-                </div>
-                <textarea
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  rows={5}
-                  required
-                  placeholder="Write your template message here..."
-                />
-              </label>
-              <div className="preview-container">
-                <label>Preview:</label>
-                <div className="preview-box">
-                  {renderTemplate(content, {
-                    tenant_name: "John Doe",
-                    amount: "15,000",
-                    due_date: "2024-01-15",
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-          <div className="form-actions">
-            <button type="button" className="btn-secondary" onClick={resetForm}>
-              Reset
-            </button>
-            <button type="submit" className="btn-primary" disabled={submitting}>
-              {submitting
-                ? "Saving..."
-                : editingTemplate
-                  ? "Update Template"
-                  : "Create Template"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Templates Section */}
+      {/* Templates Section - Now as a modal trigger */}
       <div className="templates-section">
         <div className="section-header">
           <h3>Templates</h3>
@@ -587,75 +729,270 @@ export default function Messages() {
               onClick={seedBanglaDefaults}
             >
               <Zap size={16} />
-              Load Bangla Defaults
+              Load Defaults
+            </button>
+            <button
+              className="btn-secondary"
+              onClick={() => setShowTemplateModal(true)}
+            >
+              <LayoutGrid size={16} />
+              View All
             </button>
           </div>
         </div>
 
+        {/* Show first 3 templates as preview */}
         <div className="templates-grid">
-          {filteredTemplates.length === 0 ? (
+          {filteredTemplates.slice(0, 3).map((t) => (
+            <div className="template-card" key={t.id}>
+              <div className="template-header">
+                <span
+                  className={`template-badge template-${t.template_type}`}
+                >
+                  {t.template_type}
+                </span>
+                <div className="template-actions">
+                  <button
+                    className="btn-icon"
+                    onClick={() => duplicateTemplate(t)}
+                    title="Duplicate"
+                  >
+                    <Copy size={14} />
+                  </button>
+                  <button
+                    className="btn-icon"
+                    onClick={() => editTemplate(t)}
+                    title="Edit"
+                  >
+                    <Edit size={14} />
+                  </button>
+                  <button
+                    className="btn-icon danger"
+                    onClick={() => deleteTemplate(t.id)}
+                    title="Delete"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+              <div className="template-content">
+                <p>{t.content}</p>
+              </div>
+              <div className="template-footer">
+                <span className="template-date">
+                  {new Date(t.created_at).toLocaleDateString()}
+                </span>
+                <button
+                  className="btn-use"
+                  onClick={() => {
+                    setSelectedTemplateId(t.id);
+                    document
+                      .getElementById("send-section")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  <Send size={14} />
+                  Use
+                </button>
+              </div>
+            </div>
+          ))}
+          {filteredTemplates.length === 0 && (
             <div className="empty-state-small">
               <MessageSquare size={32} />
               <p>No templates yet. Create your first template!</p>
             </div>
-          ) : (
-            filteredTemplates.map((t) => (
-              <div className="template-card" key={t.id}>
-                <div className="template-header">
-                  <span
-                    className={`template-badge template-${t.template_type}`}
-                  >
-                    {t.template_type}
-                  </span>
-                  <div className="template-actions">
-                    <button
-                      className="btn-icon"
-                      onClick={() => duplicateTemplate(t)}
-                      title="Duplicate"
-                    >
-                      <Copy size={14} />
-                    </button>
-                    <button
-                      className="btn-icon"
-                      onClick={() => editTemplate(t)}
-                      title="Edit"
-                    >
-                      <Edit size={14} />
-                    </button>
-                    <button
-                      className="btn-icon danger"
-                      onClick={() => deleteTemplate(t.id)}
-                      title="Delete"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-                <div className="template-content">
-                  <p>{t.content}</p>
-                </div>
-                <div className="template-footer">
-                  <span className="template-date">
-                    {new Date(t.created_at).toLocaleDateString()}
-                  </span>
-                  <button
-                    className="btn-use"
-                    onClick={() => {
-                      setSelectedTemplateId(t.id);
-                      document
-                        .getElementById("send-section")
-                        ?.scrollIntoView({ behavior: "smooth" });
-                    }}
-                  >
-                    <Send size={14} />
-                    Use
-                  </button>
-                </div>
-              </div>
-            ))
+          )}
+          {filteredTemplates.length > 3 && (
+            <div className="view-all-templates">
+              <button
+                className="btn-secondary"
+                onClick={() => setShowTemplateModal(true)}
+                style={{ width: "100%", justifyContent: "center" }}
+              >
+                View All ({filteredTemplates.length} templates)
+              </button>
+            </div>
           )}
         </div>
       </div>
+
+      {/* Template Modal */}
+      <Modal
+        open={showTemplateModal}
+        onClose={() => {
+          setShowTemplateModal(false);
+          setTemplateModalMode("view");
+          resetForm();
+        }}
+        title={templateModalMode === "create" ? "Create Template" : 
+               templateModalMode === "edit" ? "Edit Template" : 
+               "All Templates"}
+        size="lg"
+        footer={
+          templateModalMode !== "view" ? (
+            <div style={{ display: "flex", gap: "12px", width: "100%", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setShowTemplateModal(false);
+                  setTemplateModalMode("view");
+                  resetForm();
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={saveTemplate}
+                disabled={submitting}
+              >
+                {submitting ? "Saving..." : templateModalMode === "edit" ? "Update" : "Create"}
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {templateModalMode === "view" ? (
+          // View all templates
+          <div>
+            <div className="templates-grid-modal">
+              {filteredTemplates.length === 0 ? (
+                <div className="empty-state-small">
+                  <MessageSquare size={32} />
+                  <p>No templates yet. Create your first template!</p>
+                </div>
+              ) : (
+                filteredTemplates.map((t) => (
+                  <div className="template-card" key={t.id}>
+                    <div className="template-header">
+                      <span
+                        className={`template-badge template-${t.template_type}`}
+                      >
+                        {t.template_type}
+                      </span>
+                      <div className="template-actions">
+                        <button
+                          className="btn-icon"
+                          onClick={() => duplicateTemplate(t)}
+                          title="Duplicate"
+                        >
+                          <Copy size={14} />
+                        </button>
+                        <button
+                          className="btn-icon"
+                          onClick={() => editTemplate(t)}
+                          title="Edit"
+                        >
+                          <Edit size={14} />
+                        </button>
+                        <button
+                          className="btn-icon danger"
+                          onClick={() => deleteTemplate(t.id)}
+                          title="Delete"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="template-content">
+                      <p>{t.content}</p>
+                    </div>
+                    <div className="template-footer">
+                      <span className="template-date">
+                        {new Date(t.created_at).toLocaleDateString()}
+                      </span>
+                      <button
+                        className="btn-use"
+                        onClick={() => {
+                          setSelectedTemplateId(t.id);
+                          setShowTemplateModal(false);
+                          document
+                            .getElementById("send-section")
+                            ?.scrollIntoView({ behavior: "smooth" });
+                        }}
+                      >
+                        <Send size={14} />
+                        Use
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <button
+              className="btn-primary"
+              onClick={() => {
+                resetForm();
+                setTemplateModalMode("create");
+              }}
+              style={{ marginTop: "16px", width: "100%" }}
+            >
+              <Plus size={16} />
+              Create New Template
+            </button>
+          </div>
+        ) : (
+          // Create/Edit form
+          <form onSubmit={saveTemplate}>
+            <div className="form-grid">
+              <div className="form-section">
+                <label>
+                  Template Type
+                  <select
+                    value={templateType}
+                    onChange={(e) => handleTemplateTypeChange(e.target.value)}
+                    required
+                  >
+                    <option value="reminder">Reminder</option>
+                    <option value="invoice">Invoice</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="welcome">Welcome</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </label>
+                <label>
+                  Message Content
+                  <div className="template-help">
+                    <small>Use {TEMPLATE_VARIABLE_HINT}</small>
+                    <button
+                      type="button"
+                      className="btn-link-reset-template"
+                      onClick={() =>
+                        setContent(BANGLA_DEFAULT_TEMPLATES[templateType] ?? "")
+                      }
+                    >
+                      <RefreshCw size={12} />
+                      Reset to Bangla default
+                    </button>
+                  </div>
+                  <textarea
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    rows={6}
+                    required
+                    placeholder="Write your template message here..."
+                  />
+                </label>
+                <div className="preview-container">
+                  <label>Preview:</label>
+                  <div className="preview-box">
+                    {renderTemplate(content, {
+                      tenant_name: "John Doe",
+                      amount: "15,000",
+                      due_date: "2024-01-15",
+                      property_name: "Green Valley",
+                      days_overdue: "5",
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Send Message Section */}
       <div id="send-section" className="send-section">
@@ -685,15 +1022,6 @@ export default function Messages() {
                 <Users size={14} />
                 Select Tenant
                 <div className="tenant-select-wrapper">
-                  {/* <div className="tenant-search">
-                    <Search size={14} />
-                    <input
-                      type="text"
-                      placeholder="Search tenants..."
-                      value={tenantSearch}
-                      onChange={(e) => setTenantSearch(e.target.value)}
-                    />
-                  </div> */}
                   <select
                     value={selectedTenantId}
                     onChange={(e) => handleTenantSelect(e.target.value)}
@@ -713,6 +1041,26 @@ export default function Messages() {
                   </p>
                 )}
               </label>
+
+              {selectedProperty && (
+                <div className="property-info-display">
+                  <Building2 size={14} />
+                  <span>{selectedProperty.name}</span>
+                  {selectedProperty.city && (
+                    <span className="city">{selectedProperty.city}</span>
+                  )}
+                </div>
+              )}
+
+              {selectedRental && (
+                <div className="rental-info-display">
+                  <DollarSign size={14} />
+                  <span>Monthly Rent: ৳{selectedRental.monthly_rent}</span>
+                  <span className="dot">•</span>
+                  <Calendar size={14} />
+                  <span>Due: {selectedRental.due_day_of_month}th</span>
+                </div>
+              )}
 
               <label>
                 <Phone size={14} />
@@ -738,20 +1086,40 @@ export default function Messages() {
                     }
                   />
                   <input
-                    placeholder="Amount (e.g., 15000)"
+                    placeholder="Amount"
                     value={previewVars.amount}
                     onChange={(e) =>
                       setPreviewVars((v) => ({ ...v, amount: e.target.value }))
                     }
                   />
                   <input
-                    placeholder="Due date (e.g., 2024-01-15)"
+                    placeholder="Due date"
                     value={previewVars.due_date}
                     type="date"
                     onChange={(e) =>
                       setPreviewVars((v) => ({
                         ...v,
                         due_date: e.target.value,
+                      }))
+                    }
+                  />
+                  <input
+                    placeholder="Property name"
+                    value={previewVars.property_name}
+                    onChange={(e) =>
+                      setPreviewVars((v) => ({
+                        ...v,
+                        property_name: e.target.value,
+                      }))
+                    }
+                  />
+                  <input
+                    placeholder="Days overdue"
+                    value={previewVars.days_overdue}
+                    onChange={(e) =>
+                      setPreviewVars((v) => ({
+                        ...v,
+                        days_overdue: e.target.value,
                       }))
                     }
                   />
@@ -795,10 +1163,10 @@ export default function Messages() {
         </div>
       </div>
 
-      {/* Message Logs */}
+      {/* Message Logs with Pagination */}
       <div className="logs-section">
         <div className="section-header">
-          <h3>Message Logs</h3>
+          <h3>Message Logs ({totalLogs})</h3>
           <div className="section-actions">
             <button
               className="filter-toggle"
@@ -812,7 +1180,7 @@ export default function Messages() {
                 <ChevronDown size={14} />
               )}
             </button>
-            <button className="btn-refresh" onClick={loadData}>
+            <button className="btn-refresh" onClick={loadLogs}>
               <RefreshCw size={16} />
             </button>
           </div>
@@ -891,49 +1259,241 @@ export default function Messages() {
               <p>No messages sent yet</p>
             </div>
           ) : (
-            filteredLogs.map((log) => {
-              const StatusIcon = getStatusIcon(log.status);
-              const statusColor = getStatusColor(log.status);
-              const statusBg = getStatusBg(log.status);
+            <>
+              {filteredLogs.map((log) => {
+                const StatusIcon = getStatusIcon(log.status);
+                const statusColor = getStatusColor(log.status);
+                const statusBg = getStatusBg(log.status);
 
-              return (
-                <div className="log-item" key={log.id}>
-                  <div className="log-header">
-                    <div className="log-info">
-                      <span className="log-channel">
-                        {getChannelIcon(log.channel)} {log.channel}
-                      </span>
-                      <span className="log-phone">
-                        <Phone size={12} /> {log.recipient_phone}
-                      </span>
+                return (
+                  <div className="log-item" key={log.id}>
+                    <div className="log-header">
+                      <div className="log-info">
+                        <span className="log-channel">
+                          {getChannelIcon(log.channel)} {log.channel}
+                        </span>
+                        <span className="log-phone">
+                          <Phone size={12} /> {log.recipient_phone}
+                        </span>
+                      </div>
+                      <div
+                        className="log-status"
+                        style={{ backgroundColor: statusBg, color: statusColor }}
+                      >
+                        <StatusIcon size={12} />
+                        {log.status}
+                      </div>
                     </div>
-                    <div
-                      className="log-status"
-                      style={{ backgroundColor: statusBg, color: statusColor }}
-                    >
-                      <StatusIcon size={12} />
-                      {log.status}
+                    <div className="log-message">{log.final_message}</div>
+                    <div className="log-footer">
+                      <span className="log-time">
+                        {new Date(log.sent_at).toLocaleString()}
+                      </span>
+                      <button
+                        className="btn-icon"
+                        onClick={() => copyToClipboard(log.final_message)}
+                        title="Copy message"
+                      >
+                        <Copy size={14} />
+                      </button>
                     </div>
                   </div>
-                  <div className="log-message">{log.final_message}</div>
-                  <div className="log-footer">
-                    <span className="log-time">
-                      {new Date(log.sent_at).toLocaleString()}
-                    </span>
-                    <button
-                      className="btn-icon"
-                      onClick={() => copyToClipboard(log.final_message)}
-                      title="Copy message"
-                    >
-                      <Copy size={14} />
-                    </button>
+                );
+              })}
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <div className="pagination-controls">
+                  <button
+                    className="pagination-btn"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage === 1}
+                  >
+                    <ChevronLeft size={16} />
+                    Previous
+                  </button>
+                  <div className="pagination-pages">
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                      <button
+                        key={page}
+                        className={`pagination-page ${currentPage === page ? "active" : ""}`}
+                        onClick={() => goToPage(page)}
+                      >
+                        {page}
+                      </button>
+                    ))}
                   </div>
+                  <button
+                    className="pagination-btn"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage === totalPages}
+                  >
+                    Next
+                    <ChevronRight size={16} />
+                  </button>
                 </div>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       </div>
+
+      <style>{`
+        .templates-grid-modal {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+          gap: 16px;
+          max-height: 500px;
+          overflow-y: auto;
+          padding: 4px;
+        }
+
+        .templates-grid-modal::-webkit-scrollbar {
+          width: 6px;
+        }
+
+        .templates-grid-modal::-webkit-scrollbar-track {
+          background: var(--bg-primary);
+          border-radius: 3px;
+        }
+
+        .templates-grid-modal::-webkit-scrollbar-thumb {
+          background: var(--border-color);
+          border-radius: 3px;
+        }
+
+        .view-all-templates {
+          grid-column: 1 / -1;
+          display: flex;
+          justify-content: center;
+          padding: 8px 0;
+        }
+
+        .pagination-controls {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 12px;
+          padding: 16px 0 8px;
+          border-top: 1px solid var(--border-color);
+          margin-top: 16px;
+        }
+
+        .pagination-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 6px 14px;
+          border: 1px solid var(--border-color);
+          border-radius: 6px;
+          background: var(--bg-secondary);
+          color: var(--text-secondary);
+          cursor: pointer;
+          transition: var(--transition);
+          font-size: 13px;
+        }
+
+        .pagination-btn:hover:not(:disabled) {
+          background: var(--bg-primary);
+          border-color: var(--accent-color);
+          color: var(--text-primary);
+        }
+
+        .pagination-btn:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+
+        .pagination-pages {
+          display: flex;
+          gap: 4px;
+        }
+
+        .pagination-page {
+          width: 32px;
+          height: 32px;
+          border: 1px solid var(--border-color);
+          border-radius: 6px;
+          background: var(--bg-secondary);
+          color: var(--text-secondary);
+          cursor: pointer;
+          transition: var(--transition);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 13px;
+        }
+
+        .pagination-page:hover:not(.active) {
+          background: var(--bg-primary);
+          border-color: var(--accent-color);
+        }
+
+        .pagination-page.active {
+          background: var(--accent-color);
+          border-color: var(--accent-color);
+          color: white;
+        }
+
+        .property-info-display {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding: 8px 12px;
+          background: var(--bg-primary);
+          border-radius: 6px;
+          font-size: 13px;
+          color: var(--text-secondary);
+          margin: 4px 0 12px;
+        }
+
+        .rental-info-display {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          padding: 8px 12px;
+          background: var(--bg-primary);
+          border-radius: 6px;
+          font-size: 13px;
+          color: var(--text-secondary);
+          margin: 4px 0 12px;
+        }
+
+        .property-info-display .city {
+          color: var(--text-muted);
+        }
+
+        .dot {
+          margin: 0 4px;
+          color: var(--text-muted);
+        }
+
+        @media (max-width: 768px) {
+          .templates-grid-modal {
+            grid-template-columns: 1fr;
+            max-height: 400px;
+          }
+
+          .pagination-controls {
+            flex-wrap: wrap;
+          }
+
+          .pagination-pages {
+            order: 3;
+            width: 100%;
+            justify-content: center;
+            flex-wrap: wrap;
+          }
+
+          .pagination-btn:first-child {
+            order: 1;
+          }
+
+          .pagination-btn:last-child {
+            order: 2;
+          }
+        }
+      `}</style>
     </div>
   );
 }
