@@ -168,7 +168,11 @@ html.dark .modal-close-btn:hover {
   background: var(--bg-primary);
   color: var(--text-primary);
 }
-
+html.dark .type-toggle .active {
+  border-color: var(--accent-color);
+  background: var(--accent-color);
+  color: #ffffff;
+}
 /* ---- Borders that were hardcoded to light-gray hex values ---- */
 html.dark .auth-card input,
 html.dark .card-form input,
