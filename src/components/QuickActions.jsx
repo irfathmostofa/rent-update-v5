@@ -768,10 +768,7 @@ function ReminderSenderModal({
       });
       if (error) throw error;
 
-      window.open(
-        buildWhatsAppLink(`+88` + row.phone_number, message),
-        "_blank",
-      );
+      window.open(buildWhatsAppLink(row.phone_number, message), "_blank");
       setSuccess(`Reminder sent to ${row.tenant_name} via WhatsApp.`);
       setTimeout(() => {
         onDataChanged?.();

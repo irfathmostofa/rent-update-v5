@@ -43,11 +43,14 @@ export const TEMPLATE_VARIABLE_HINT =
 
 /** Fill {placeholders} in a template string with the given variables. */
 export function renderTemplate(content, vars = {}) {
-  return (content || "").replace(/{(\w+)}/g, (_, key) => vars[key] ?? `{${key}}`);
+  return (content || "").replace(
+    /{(\w+)}/g,
+    (_, key) => vars[key] ?? `{${key}}`,
+  );
 }
 
 /** Build a wa.me deep link for a phone number + rendered message. */
 export function buildWhatsAppLink(phoneNumber, message) {
   const cleanPhone = (phoneNumber || "").replace(/[^0-9]/g, "");
-  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/+88${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
