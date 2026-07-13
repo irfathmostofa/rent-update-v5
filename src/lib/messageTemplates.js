@@ -5,8 +5,8 @@
 //
 // Available variables (fill in whatever applies for the context):
 //   {tenant_name}   - tenant's full name
-//   {amount}        - amount due / paid, as a plain number
-//   {due_date}      - invoice due date
+//   {amount}        - amount due / paid, formatted in Bangla
+//   {due_date}      - invoice due date in Bangla format
 //   {property_name} - property / room name
 //   {days_overdue}  - number of days overdue (overdue template only)
 
@@ -17,6 +17,132 @@ export const TEMPLATE_TYPES = [
   { value: "welcome", label: "Welcome" },
   { value: "custom", label: "Custom" },
 ];
+
+// Bangla number mapping
+const BANGLA_DIGITS = {
+  0: "০",
+  1: "১",
+  2: "২",
+  3: "৩",
+  4: "৪",
+  5: "৫",
+  6: "৬",
+  7: "৭",
+  8: "৮",
+  9: "৯",
+};
+
+// Bangla month names
+const BANGLA_MONTHS = {
+  January: "জানুয়ারি",
+  February: "ফেব্রুয়ারি",
+  March: "মার্চ",
+  April: "এপ্রিল",
+  May: "মে",
+  June: "জুন",
+  July: "জুলাই",
+  August: "আগস্ট",
+  September: "সেপ্টেম্বর",
+  October: "অক্টোবর",
+  November: "নভেম্বর",
+  December: "ডিসেম্বর",
+};
+
+// Bangla number suffixes
+function getBanglaSuffix(day) {
+  const num = parseInt(day);
+  if (num >= 11 && num <= 13) return "ই";
+  const lastDigit = num % 10;
+  if (lastDigit === 1) return "লা";
+  if (lastDigit === 2) return "রা";
+  if (lastDigit === 3 || lastDigit === 4) return "রা";
+  if (
+    lastDigit === 5 ||
+    lastDigit === 6 ||
+    lastDigit === 7 ||
+    lastDigit === 8 ||
+    lastDigit === 9
+  )
+    return "ই";
+  return "ই";
+}
+
+/**
+ * Convert English numbers to Bangla digits
+ */
+function toBanglaNumber(num) {
+  return String(num).replace(/\d/g, (digit) => BANGLA_DIGITS[digit] || digit);
+}
+
+/**
+ * Format currency in Bangla
+ * e.g., 2000 -> ২,০০০
+ */
+function formatBanglaCurrency(amount) {
+  const num = Number(amount);
+  if (isNaN(num)) return amount;
+
+  // Format with commas and convert to Bangla
+  const formatted = num.toLocaleString("en-US");
+  return toBanglaNumber(formatted);
+}
+
+/**
+ * Format date in Bangla
+ * e.g., 2026-07-02 -> ২রা জুলাই, ২০২৬
+ */
+function formatBanglaDate(dateStr) {
+  if (!dateStr) return dateStr;
+
+  try {
+    const date = new Date(dateStr);
+    if (isNaN(date.getTime())) return dateStr;
+
+    const day = date.getDate();
+    const month =
+      BANGLA_MONTHS[date.toLocaleString("en-US", { month: "long" })];
+    const year = date.getFullYear();
+
+    const banglaDay = toBanglaNumber(day);
+    const suffix = getBanglaSuffix(day);
+    const banglaYear = toBanglaNumber(year);
+
+    return `${banglaDay}${suffix} ${month}, ${banglaYear}`;
+  } catch (e) {
+    return dateStr;
+  }
+}
+
+/**
+ * Format days overdue in Bangla
+ * e.g., 11 -> ১১
+ */
+function formatBanglaDays(days) {
+  return toBanglaNumber(days);
+}
+
+/**
+ * Enhanced render function that formats variables in Bangla
+ */
+export function renderTemplate(content, vars = {}) {
+  // Create a copy of vars with formatted values
+  const formattedVars = {
+    ...vars,
+    // Format amount in Bangla
+    amount: vars.amount ? formatBanglaCurrency(vars.amount) : vars.amount,
+    // Format due_date in Bangla
+    due_date: vars.due_date ? formatBanglaDate(vars.due_date) : vars.due_date,
+    // Format days_overdue in Bangla
+    days_overdue: vars.days_overdue
+      ? formatBanglaDays(vars.days_overdue)
+      : vars.days_overdue,
+  };
+
+  return (content || "").replace(
+    /{(\w+)}/g,
+    (_, key) => formattedVars[key] ?? `{${key}}`,
+  );
+}
 
 export const BANGLA_DEFAULT_TEMPLATES = {
   reminder:
@@ -40,14 +166,6 @@ export const BANGLA_DEFAULT_TEMPLATES = {
 
 export const TEMPLATE_VARIABLE_HINT =
   "{tenant_name}, {amount}, {due_date}, {property_name}, {days_overdue}";
-
-/** Fill {placeholders} in a template string with the given variables. */
-export function renderTemplate(content, vars = {}) {
-  return (content || "").replace(
-    /{(\w+)}/g,
-    (_, key) => vars[key] ?? `{${key}}`,
-  );
-}
 
 /** Build a wa.me deep link for a phone number + rendered message. */
 export function buildWhatsAppLink(phoneNumber, message) {
