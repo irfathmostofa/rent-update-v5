@@ -762,7 +762,7 @@ function ReminderSenderModal({
         invoice_id: row.invoice_id,
         template_id: ownerOverdueTemplate?.id ?? null,
         channel: "whatsapp",
-        recipient_phone: row.phone_number,
+        recipient_phone: `+88` + row.phone_number,
         final_message: message,
         status: "sent",
       });
