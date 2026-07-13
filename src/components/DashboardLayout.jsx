@@ -129,7 +129,6 @@ export default function DashboardLayout() {
         label: "Add Property",
         icon: HomeIcon,
         action: () => {
-          // Trigger add property from Properties component
           window.dispatchEvent(new CustomEvent("openAddProperty"));
           setIsFabOpen(false);
         },
@@ -441,6 +440,7 @@ export default function DashboardLayout() {
           --danger: #ef4444;
           --fab-bottom: 32px;
           --fab-right: 32px;
+          --bottom-nav-height: 64px;
         }
 
         /* Dark Mode */
@@ -664,7 +664,6 @@ export default function DashboardLayout() {
 
         .dropdown-name {
           font-weight: 600;
-          font-size: 12px;
           color: var(--text-primary);
         }
 
@@ -861,14 +860,22 @@ export default function DashboardLayout() {
         .main-content {
           flex: 1;
           margin-left: var(--sidebar-width);
-          padding: 10px;
+          padding: 24px;
           min-height: calc(100vh - var(--header-height));
-          padding-bottom: 100px; /* Space for FAB */
         }
 
         .content-wrapper {
           max-width: 1400px;
           margin: 0 auto;
+        }
+
+        .content-body {
+          background: var(--bg-secondary);
+          border-radius: var(--radius);
+          padding: 24px;
+          box-shadow: var(--shadow-sm);
+          border: 1px solid var(--border-color);
+          min-height: 400px;
         }
 
         .page-header {
@@ -899,26 +906,74 @@ export default function DashboardLayout() {
           gap: 12px;
         }
 
-        .date-display {
-          padding: 8px 16px;
-          background: var(--bg-secondary);
-          border: 1px solid var(--border-color);
-          border-radius: 8px;
-          font-size: 14px;
-          color: var(--text-secondary);
-          white-space: nowrap;
+        /* Quick Actions Panel */
+        .quick-actions-panel {
+          margin-bottom: 24px;
         }
 
-        .content-body {
-          background: var(--bg-secondary);
-          border-radius: var(--radius);
-          padding: 24px;
-          box-shadow: var(--shadow-sm);
-          border: 1px solid var(--border-color);
-          min-height: 400px;
+        .quick-actions-panel h3 {
+          font-size: 15px;
+          font-weight: 700;
+          margin-bottom: 14px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          color: var(--text-primary);
         }
 
-       
+        .quick-actions-grid {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 12px;
+        }
+
+        .quick-action-btn {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 18px 12px;
+          border-radius: var(--radius-sm);
+          border: 1px solid var(--border-color);
+          background: var(--bg-primary);
+          cursor: pointer;
+          transition: var(--transition);
+          text-align: center;
+        }
+
+        .quick-action-btn:hover {
+          border-color: var(--accent-color);
+          background: rgba(37, 99, 235, 0.06);
+          transform: translateY(-1px);
+        }
+
+        .quick-action-icon {
+          width: 40px;
+          height: 40px;
+          border-radius: 10px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #fff;
+        }
+
+        .quick-action-label {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--text-primary);
+        }
+
+        /* FAB */
+        .fab-wrap {
+          position: fixed;
+          bottom: calc(var(--bottom-nav-height) + 16px);
+          right: 16px;
+          z-index: 999;
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+        }
 
         .fab-actions {
           display: flex;
@@ -976,10 +1031,6 @@ export default function DashboardLayout() {
           box-shadow: var(--shadow-lg);
         }
 
-        .fab-action-item svg {
-          flex-shrink: 0;
-        }
-
         .fab-button {
           width: 56px;
           height: 56px;
@@ -1012,8 +1063,9 @@ export default function DashboardLayout() {
           transform: rotate(45deg) scale(1.05);
         }
 
-        .fab-icon {
-          transition: var(--transition);
+        /* Mobile bottom icon nav */
+        .bottom-nav {
+          display: none;
         }
 
         /* Mobile Overlay */
@@ -1033,50 +1085,7 @@ export default function DashboardLayout() {
           to { opacity: 1; }
         }
 
-        /* Mobile bottom icon nav — hidden on desktop, shown below 1024px */
-        .bottom-nav {
-          display: none;
-        }
-
-        @media (max-width: 1024px) {
-          .bottom-nav {
-            display: flex;
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            height: 64px;
-            background: var(--bg-secondary);
-            border-top: 1px solid var(--border-color);
-            z-index: 1000;
-            padding-bottom: env(safe-area-inset-bottom, 0);
-          }
-
-          .bottom-nav-item {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 2px;
-            border: none;
-            background: none;
-            color: var(--text-muted);
-            font-size: 11px;
-            cursor: pointer;
-            text-decoration: none;
-            transition: var(--transition);
-          }
-
-          .bottom-nav-item.active {
-            color: var(--accent-color);
-          }
-
-          .sidebar {
-            display: none;
-          }
-        }
-
+        /* More sheet */
         .more-sheet {
           position: fixed;
           left: 0;
@@ -1143,26 +1152,54 @@ export default function DashboardLayout() {
           padding-top: 16px;
         }
 
-        .fab-wrap {
-          display: none;
-        }
-
-        @media (max-width: 1024px) {
-          .fab-wrap {
-            display: block;
-            position: fixed;
-            bottom: calc(80px + env(safe-area-inset-bottom, 0));
-            right: var(--fab-right);
-            z-index: 999;
-          }
-        }
-
         /* Responsive Styles */
         @media (max-width: 1024px) {
+          .sidebar {
+            display: none;
+          }
+
           .main-content {
             margin-left: 0;
             padding: 16px;
-            padding-bottom: 100px;
+            padding-bottom: calc(var(--bottom-nav-height) + 80px);
+          }
+
+          .bottom-nav {
+            display: flex;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: var(--bottom-nav-height);
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-color);
+            z-index: 1000;
+            padding-bottom: env(safe-area-inset-bottom, 0);
+          }
+
+          .bottom-nav-item {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            border: none;
+            background: none;
+            color: var(--text-muted);
+            font-size: 11px;
+            cursor: pointer;
+            text-decoration: none;
+            transition: var(--transition);
+          }
+
+          .bottom-nav-item.active {
+            color: var(--accent-color);
+          }
+
+          .fab-wrap {
+            bottom: calc(var(--bottom-nav-height) + 16px);
+            right: 16px;
           }
 
           .page-title {
@@ -1176,8 +1213,6 @@ export default function DashboardLayout() {
           .dropdown-arrow {
             display: none;
           }
-
-         
         }
 
         @media (max-width: 768px) {
@@ -1198,25 +1233,32 @@ export default function DashboardLayout() {
             width: 100%;
           }
 
-          .date-display {
-            width: 100%;
-            text-align: center;
-          }
-
           .content-body {
             padding: 16px;
           }
 
-          .sidebar {
-            width: 280px;
-          }
-
           .dropdown-menu {
-            right: -0px;
+            right: 0;
             min-width: 260px;
           }
 
-          
+          .quick-actions-grid {
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+          }
+
+          .quick-action-btn {
+            padding: 12px 6px;
+          }
+
+          .quick-action-icon {
+            width: 34px;
+            height: 34px;
+          }
+
+          .quick-action-label {
+            font-size: 11px;
+          }
 
           .fab-button {
             width: 48px;
@@ -1250,25 +1292,19 @@ export default function DashboardLayout() {
 
           .main-content {
             padding: 12px;
-            padding-bottom: 90px;
+            padding-bottom: calc(var(--bottom-nav-height) + 70px);
           }
 
           .content-body {
             padding: 12px;
           }
 
-          .sidebar {
-            width: 100%;
-            max-width: 320px;
-          }
-
           .dropdown-menu {
-            right: -0px;
+            right: 0;
             min-width: 240px;
           }
 
-          .theme-toggle,
-          .notification-btn {
+          .theme-toggle {
             width: 36px;
             height: 36px;
           }
@@ -1277,7 +1313,28 @@ export default function DashboardLayout() {
             font-size: 20px;
           }
 
-         
+          .quick-actions-grid {
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+          }
+
+          .quick-action-btn {
+            padding: 10px 4px;
+          }
+
+          .quick-action-icon {
+            width: 30px;
+            height: 30px;
+          }
+
+          .quick-action-icon svg {
+            width: 16px;
+            height: 16px;
+          }
+
+          .quick-action-label {
+            font-size: 10px;
+          }
 
           .fab-button {
             width: 44px;

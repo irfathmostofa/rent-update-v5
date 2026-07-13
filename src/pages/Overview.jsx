@@ -552,7 +552,6 @@ export default function Overview() {
       </div>
 
       {/* Quick Actions */}
-      <QuickActions onDataChanged={loadDashboardData} />
 
       {/* Stats Cards */}
       <div className="stats-grid">
@@ -742,86 +741,7 @@ export default function Overview() {
         </div>
       </div>
 
-      {/* Quick Actions */}
-      <div className="quick-actions">
-        <h3>Quick Actions</h3>
-        <div className="action-grid">
-          {!isSuperAdmin ? (
-            // Owner actions
-            <>
-              <Link to="/dashboard/properties" className="quick-action-card">
-                <Home size={24} />
-                <span>Add Property</span>
-              </Link>
-              <Link to="/dashboard/rentals" className="quick-action-card">
-                <UserPlus size={24} />
-                <span>New Rental</span>
-              </Link>
-              <Link to="/dashboard/tenants" className="quick-action-card">
-                <Users size={24} />
-                <span>Add Tenant</span>
-              </Link>
-              <Link to="/dashboard/invoices" className="quick-action-card">
-                <FileText size={24} />
-                <span>Create Invoice</span>
-              </Link>
-              <Link to="/dashboard/messages" className="quick-action-card">
-                <Clock size={24} />
-                <span>Send Reminder</span>
-              </Link>
-            </>
-          ) : (
-            // Super Admin actions
-            <>
-              <Link to="/admin/users" className="quick-action-card">
-                <Users size={24} />
-                <span>Manage Users</span>
-              </Link>
-              <Link to="/admin/properties" className="quick-action-card">
-                <Building2 size={24} />
-                <span>All Properties</span>
-              </Link>
-              <Link to="/admin/reports" className="quick-action-card">
-                <AlertCircle size={24} />
-                <span>View Reports</span>
-              </Link>
-              <Link to="/admin/verify" className="quick-action-card">
-                <CheckCircle size={24} />
-                <span>Verify Users</span>
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Super Admin extra section */}
-      {isSuperAdmin && (
-        <div className="admin-section">
-          <h3>Admin Overview</h3>
-          <div className="admin-stats-grid">
-            <div className="admin-stat-card">
-              <h4>System Status</h4>
-              <span className="admin-stat-status online">● Online</span>
-              <p className="admin-stat-desc">All systems operational</p>
-              <div className="admin-stat-details">
-                <span>
-                  Total Owners: {stats.totalProperties > 0 ? "Active" : "0"}
-                </span>
-              </div>
-            </div>
-            <div className="admin-stat-card">
-              <h4>Revenue Summary</h4>
-              <span className="admin-stat-number">
-                ৳{stats.totalRevenue.toLocaleString()}
-              </span>
-              <p className="admin-stat-desc">Total collected</p>
-              <Link to="/admin/reports" className="admin-stat-link">
-                View Reports →
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
+      <QuickActions onDataChanged={loadDashboardData} />
     </div>
   );
 }

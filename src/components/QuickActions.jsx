@@ -9,6 +9,15 @@ import {
   Search,
   Loader2,
   CheckCircle,
+  Wallet,
+  FileText,
+  Bell,
+  Users,
+  Building2,
+  Calendar,
+  Phone,
+  User,
+  ArrowRight,
 } from "lucide-react";
 import {
   BANGLA_DEFAULT_TEMPLATES,
@@ -62,51 +71,68 @@ async function getOwnerRentalIds(ownerId) {
 
 export default function QuickActions({ onDataChanged }) {
   const { user, isSuperAdmin } = useAuth();
-  const [activeModal, setActiveModal] = useState(null); // "payment" | "regenerate" | "reminder"
+  const [activeModal, setActiveModal] = useState(null);
+
+  const actions = [
+    {
+      id: "payment",
+      label: "Submit Payment",
+      icon: CreditCard,
+      color: "#22c55e",
+      bgColor: "#dcfce7",
+      description: "Record a payment against an invoice",
+    },
+    {
+      id: "regenerate",
+      label: "Regenerate Invoice",
+      icon: RefreshCw,
+      color: "#4f46e5",
+      bgColor: "#e0e7ff",
+      description: "Generate next month's invoice",
+    },
+    {
+      id: "reminder",
+      label: "Send Reminder",
+      icon: Send,
+      color: "#f59e0b",
+      bgColor: "#fef3c7",
+      description: "Send WhatsApp reminders",
+    },
+  ];
 
   return (
     <>
-      <div className="quick-actions-panel">
-        <h3>Quick Actions</h3>
-        <div className="quick-actions-grid">
-          <button
-            className="quick-action-btn"
-            onClick={() => setActiveModal("payment")}
-          >
-            <span
-              className="quick-action-icon"
-              style={{ background: "#22c55e" }}
+      <div className="quick-actions-modern">
+        <div className="quick-actions-header">
+          <h3>Quick Actions</h3>
+          <p className="quick-actions-subtitle">
+            Common tasks at your fingertips
+          </p>
+        </div>
+        <div className="quick-actions-grid-modern">
+          {actions.map((action) => (
+            <button
+              key={action.id}
+              className="quick-action-card-modern"
+              onClick={() => setActiveModal(action.id)}
             >
-              <CreditCard size={20} />
-            </span>
-            <span className="quick-action-label">Submit Payment</span>
-          </button>
-
-          <button
-            className="quick-action-btn"
-            onClick={() => setActiveModal("regenerate")}
-          >
-            <span
-              className="quick-action-icon"
-              style={{ background: "#4f46e5" }}
-            >
-              <RefreshCw size={20} />
-            </span>
-            <span className="quick-action-label">Regenerate Invoice</span>
-          </button>
-
-          <button
-            className="quick-action-btn"
-            onClick={() => setActiveModal("reminder")}
-          >
-            <span
-              className="quick-action-icon"
-              style={{ background: "#f59e0b" }}
-            >
-              <Send size={20} />
-            </span>
-            <span className="quick-action-label">Send Reminder</span>
-          </button>
+              <div
+                className="quick-action-icon-wrapper"
+                style={{ background: action.bgColor }}
+              >
+                <action.icon size={24} style={{ color: action.color }} />
+              </div>
+              <div className="quick-action-content">
+                <span className="quick-action-label-modern">
+                  {action.label}
+                </span>
+                <span className="quick-action-description">
+                  {action.description}
+                </span>
+              </div>
+              <ArrowRight size={16} className="quick-action-arrow" />
+            </button>
+          ))}
         </div>
       </div>
 
@@ -138,7 +164,13 @@ export default function QuickActions({ onDataChanged }) {
 /* ============================================
    PAYMENT SUBMIT
    ============================================ */
-function PaymentSubmitModal({ open, onClose, user, isSuperAdmin, onDataChanged }) {
+function PaymentSubmitModal({
+  open,
+  onClose,
+  user,
+  isSuperAdmin,
+  onDataChanged,
+}) {
   const [loading, setLoading] = useState(false);
   const [invoices, setInvoices] = useState([]);
   const [search, setSearch] = useState("");
@@ -190,14 +222,9 @@ function PaymentSubmitModal({ open, onClose, user, isSuperAdmin, onDataChanged }
     }
   }
 
-  function handleOpenChange(isOpen) {
-    if (isOpen && !loaded) loadUnpaidInvoices();
-  }
-
   useEffect(() => {
-    if (open && !loaded && !loading) handleOpenChange(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    if (open && !loaded && !loading) loadUnpaidInvoices();
+  }, [open, loaded, loading]);
 
   function resetAndClose() {
     setSelected(null);
@@ -257,10 +284,13 @@ function PaymentSubmitModal({ open, onClose, user, isSuperAdmin, onDataChanged }
       }
 
       setSuccess("Payment recorded successfully!");
-      setSelected(null);
-      setAmount("");
-      setLoaded(false);
-      onDataChanged?.();
+      setTimeout(() => {
+        setSelected(null);
+        setAmount("");
+        setLoaded(false);
+        onDataChanged?.();
+        onClose();
+      }, 1500);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -283,35 +313,36 @@ function PaymentSubmitModal({ open, onClose, user, isSuperAdmin, onDataChanged }
       onClose={resetAndClose}
       title="Submit Payment"
       subtitle="Record a payment against an unpaid invoice"
-      size="sm"
+      size="md"
       footer={
         selected ? (
-          <>
-            <button className="btn-secondary" onClick={() => setSelected(null)}>
+          <div style={{ display: "flex", gap: "12px", width: "100%" }}>
+            <button
+              className="btn-secondary"
+              onClick={() => setSelected(null)}
+              style={{ flex: 1 }}
+            >
               Back
             </button>
             <button
               className="btn-primary"
               onClick={submitPayment}
               disabled={submitting}
+              style={{ flex: 2 }}
             >
-              {submitting ? "Saving..." : "Record Payment"}
+              {submitting ? "Processing..." : "Record Payment"}
             </button>
-          </>
+          </div>
         ) : null
       }
     >
-      {error && <p className="error-text">{error}</p>}
-      {success && (
-        <p className="success-text" style={{ display: "flex", gap: 6 }}>
-          <CheckCircle size={16} /> {success}
-        </p>
-      )}
+      {error && <div className="error-message">{error}</div>}
+      {success && <div className="success-message">{success}</div>}
 
       {!selected ? (
         <>
-          <div className="search-bar">
-            <Search size={16} className="search-icon" />
+          <div className="search-bar-modern">
+            <Search size={18} />
             <input
               type="text"
               placeholder="Search tenant or property..."
@@ -321,31 +352,44 @@ function PaymentSubmitModal({ open, onClose, user, isSuperAdmin, onDataChanged }
           </div>
 
           {loading ? (
-            <div className="qa-empty">
-              <Loader2 className="spin" size={20} />
+            <div className="loading-state">
+              <Loader2 className="spin" size={24} />
               <p>Loading unpaid invoices...</p>
             </div>
           ) : filtered.length === 0 ? (
-            <p className="qa-empty">No unpaid invoices found.</p>
+            <div className="empty-state-modern">
+              <CheckCircle size={48} style={{ color: "var(--success)" }} />
+              <h4>All caught up!</h4>
+              <p>No unpaid invoices found.</p>
+            </div>
           ) : (
-            <div className="qa-search-list">
+            <div className="invoice-list-modern">
               {filtered.map((inv) => (
                 <button
                   key={inv.id}
-                  className="qa-list-item"
+                  className="invoice-item-modern"
                   onClick={() => selectInvoice(inv)}
                 >
-                  <div>
-                    <div className="qa-list-item-name">
-                      {inv.rentals?.tenants?.full_name || "Unknown tenant"}
+                  <div className="invoice-item-left">
+                    <div className="invoice-item-avatar">
+                      <User size={16} />
                     </div>
-                    <div className="qa-list-item-meta">
-                      {inv.rentals?.properties?.name || "—"} · Due{" "}
-                      {inv.due_date}
+                    <div>
+                      <div className="invoice-item-name">
+                        {inv.rentals?.tenants?.full_name || "Unknown tenant"}
+                      </div>
+                      <div className="invoice-item-meta">
+                        <Building2 size={12} />
+                        {inv.rentals?.properties?.name || "—"}
+                        <span className="dot">•</span>
+                        <Calendar size={12} />
+                        Due {inv.due_date}
+                      </div>
                     </div>
                   </div>
-                  <div className="qa-list-item-meta">
+                  <div className="invoice-item-amount">
                     ৳{remainingFor(inv).toLocaleString()}
+                    <ArrowRight size={14} />
                   </div>
                 </button>
               ))}
@@ -353,50 +397,55 @@ function PaymentSubmitModal({ open, onClose, user, isSuperAdmin, onDataChanged }
           )}
         </>
       ) : (
-        <div>
-          <div className="detail-row">
-            <span className="detail-label">Tenant</span>
-            <span className="detail-value">
-              {selected.rentals?.tenants?.full_name}
-            </span>
-          </div>
-          <div className="detail-row">
-            <span className="detail-label">Property</span>
-            <span className="detail-value">
-              {selected.rentals?.properties?.name}
-            </span>
-          </div>
-          <div className="detail-row">
-            <span className="detail-label">Remaining</span>
-            <span className="detail-value">
-              ৳{remainingFor(selected).toLocaleString()}
-            </span>
+        <div className="payment-form-modern">
+          <div className="payment-summary">
+            <div className="payment-summary-item">
+              <span className="payment-summary-label">Tenant</span>
+              <span className="payment-summary-value">
+                {selected.rentals?.tenants?.full_name}
+              </span>
+            </div>
+            <div className="payment-summary-item">
+              <span className="payment-summary-label">Property</span>
+              <span className="payment-summary-value">
+                {selected.rentals?.properties?.name}
+              </span>
+            </div>
+            <div className="payment-summary-item highlight">
+              <span className="payment-summary-label">Remaining Balance</span>
+              <span className="payment-summary-value amount">
+                ৳{remainingFor(selected).toLocaleString()}
+              </span>
+            </div>
           </div>
 
-          <label style={{ display: "block", marginTop: 14 }}>
-            Amount
-            <input
-              type="number"
-              min="0"
-              className="customInput"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </label>
-          <label style={{ display: "block", marginTop: 10 }}>
-            Payment Method
-            <select
-              className="customInput"
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-            >
-              <option value="cash">Cash</option>
-              <option value="bkash">bKash</option>
-              <option value="nagad">Nagad</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
+          <div className="payment-form-fields">
+            <div className="form-field">
+              <label>Amount</label>
+              <input
+                type="number"
+                min="0"
+                className="customInput"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Enter amount"
+              />
+            </div>
+            <div className="form-field">
+              <label>Payment Method</label>
+              <select
+                className="customInput"
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+              >
+                <option value="cash">💵 Cash</option>
+                <option value="bkash">📱 bKash</option>
+                <option value="nagad">📱 Nagad</option>
+                <option value="bank_transfer">🏦 Bank Transfer</option>
+                <option value="other">🔄 Other</option>
+              </select>
+            </div>
+          </div>
         </div>
       )}
     </Modal>
@@ -451,7 +500,6 @@ function InvoiceRegenerateModal({
       const { data, error } = await query;
       if (error) throw error;
 
-      // Keep only the most recent invoice per rental
       const seen = new Set();
       const latestPerRental = [];
       for (const inv of data || []) {
@@ -472,8 +520,7 @@ function InvoiceRegenerateModal({
 
   useEffect(() => {
     if (open && !loaded && !loading) loadLatestInvoices();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, loaded, loading]);
 
   function resetAndClose() {
     setError("");
@@ -524,8 +571,11 @@ function InvoiceRegenerateModal({
       setSuccess(
         `Next invoice generated for ${invoice.rentals?.tenants?.full_name || "tenant"}.`,
       );
-      onDataChanged?.();
-      setLoaded(false);
+      setTimeout(() => {
+        onDataChanged?.();
+        setLoaded(false);
+        onClose();
+      }, 1500);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -548,17 +598,13 @@ function InvoiceRegenerateModal({
       onClose={resetAndClose}
       title="Regenerate Invoice"
       subtitle="Generate next month's invoice for a rental"
-      size="sm"
+      size="md"
     >
-      {error && <p className="error-text">{error}</p>}
-      {success && (
-        <p className="success-text" style={{ display: "flex", gap: 6 }}>
-          <CheckCircle size={16} /> {success}
-        </p>
-      )}
+      {error && <div className="error-message">{error}</div>}
+      {success && <div className="success-message">{success}</div>}
 
-      <div className="search-bar">
-        <Search size={16} className="search-icon" />
+      <div className="search-bar-modern">
+        <Search size={18} />
         <input
           type="text"
           placeholder="Search tenant or property..."
@@ -568,32 +614,51 @@ function InvoiceRegenerateModal({
       </div>
 
       {loading ? (
-        <div className="qa-empty">
-          <Loader2 className="spin" size={20} />
+        <div className="loading-state">
+          <Loader2 className="spin" size={24} />
           <p>Loading rentals...</p>
         </div>
       ) : filtered.length === 0 ? (
-        <p className="qa-empty">No rentals with invoices found.</p>
+        <div className="empty-state-modern">
+          <FileText size={48} style={{ color: "var(--text-muted)" }} />
+          <h4>No rentals found</h4>
+          <p>No rentals with invoices found.</p>
+        </div>
       ) : (
-        <div className="qa-search-list">
+        <div className="invoice-list-modern">
           {filtered.map((inv) => (
-            <div key={inv.id} className="qa-list-item" style={{ cursor: "default" }}>
-              <div>
-                <div className="qa-list-item-name">
-                  {inv.rentals?.tenants?.full_name || "Unknown tenant"}
+            <div key={inv.id} className="invoice-item-modern regenerate-item">
+              <div className="invoice-item-left">
+                <div
+                  className="invoice-item-avatar"
+                  style={{ background: "#e0e7ff" }}
+                >
+                  <FileText size={16} style={{ color: "#4f46e5" }} />
                 </div>
-                <div className="qa-list-item-meta">
-                  {inv.rentals?.properties?.name || "—"} · Last due{" "}
-                  {inv.due_date}
+                <div>
+                  <div className="invoice-item-name">
+                    {inv.rentals?.tenants?.full_name || "Unknown tenant"}
+                  </div>
+                  <div className="invoice-item-meta">
+                    <Building2 size={12} />
+                    {inv.rentals?.properties?.name || "—"}
+                    <span className="dot">•</span>
+                    <Calendar size={12} />
+                    Last due {inv.due_date}
+                  </div>
                 </div>
               </div>
               <button
-                className="btn-secondary"
-                style={{ padding: "6px 10px", fontSize: 12 }}
+                className="btn-regenerate"
                 onClick={() => regenerate(inv)}
                 disabled={generatingId === inv.id}
               >
-                {generatingId === inv.id ? "..." : "Regenerate"}
+                {generatingId === inv.id ? (
+                  <Loader2 size={16} className="spin" />
+                ) : (
+                  <RefreshCw size={16} />
+                )}
+                {generatingId === inv.id ? "Generating..." : "Generate Next"}
               </button>
             </div>
           ))}
@@ -606,7 +671,13 @@ function InvoiceRegenerateModal({
 /* ============================================
    REMINDER SENDER
    ============================================ */
-function ReminderSenderModal({ open, onClose, user, isSuperAdmin, onDataChanged }) {
+function ReminderSenderModal({
+  open,
+  onClose,
+  user,
+  isSuperAdmin,
+  onDataChanged,
+}) {
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
@@ -660,8 +731,7 @@ function ReminderSenderModal({ open, onClose, user, isSuperAdmin, onDataChanged 
 
   useEffect(() => {
     if (open && !loaded && !loading) loadOverdue();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, loaded, loading]);
 
   function resetAndClose() {
     setError("");
@@ -699,8 +769,11 @@ function ReminderSenderModal({ open, onClose, user, isSuperAdmin, onDataChanged 
       if (error) throw error;
 
       window.open(buildWhatsAppLink(row.phone_number, message), "_blank");
-      setSuccess(`Reminder ready for ${row.tenant_name} — sent via WhatsApp.`);
-      onDataChanged?.();
+      setSuccess(`Reminder sent to ${row.tenant_name} via WhatsApp.`);
+      setTimeout(() => {
+        onDataChanged?.();
+        onClose();
+      }, 1500);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -723,17 +796,13 @@ function ReminderSenderModal({ open, onClose, user, isSuperAdmin, onDataChanged 
       onClose={resetAndClose}
       title="Send Reminder"
       subtitle="Bangla WhatsApp reminders for overdue tenants"
-      size="sm"
+      size="md"
     >
-      {error && <p className="error-text">{error}</p>}
-      {success && (
-        <p className="success-text" style={{ display: "flex", gap: 6 }}>
-          <CheckCircle size={16} /> {success}
-        </p>
-      )}
+      {error && <div className="error-message">{error}</div>}
+      {success && <div className="success-message">{success}</div>}
 
-      <div className="search-bar">
-        <Search size={16} className="search-icon" />
+      <div className="search-bar-modern">
+        <Search size={18} />
         <input
           type="text"
           placeholder="Search tenant or phone..."
@@ -743,35 +812,58 @@ function ReminderSenderModal({ open, onClose, user, isSuperAdmin, onDataChanged 
       </div>
 
       {loading ? (
-        <div className="qa-empty">
-          <Loader2 className="spin" size={20} />
+        <div className="loading-state">
+          <Loader2 className="spin" size={24} />
           <p>Loading overdue tenants...</p>
         </div>
       ) : filtered.length === 0 ? (
-        <p className="qa-empty">No overdue invoices right now 🎉</p>
+        <div className="empty-state-modern">
+          <CheckCircle size={48} style={{ color: "var(--success)" }} />
+          <h4>No overdue invoices 🎉</h4>
+          <p>All invoices are paid up to date!</p>
+        </div>
       ) : (
-        <div className="qa-search-list">
+        <div className="invoice-list-modern">
           {filtered.map((r) => (
             <div
               key={r.invoice_id}
-              className="qa-list-item"
-              style={{ cursor: "default" }}
+              className="invoice-item-modern reminder-item"
             >
-              <div>
-                <div className="qa-list-item-name">{r.tenant_name}</div>
-                <div className="qa-list-item-meta">
-                  ৳{Number(r.amount_due).toLocaleString()} · {r.days_overdue}{" "}
-                  days overdue
+              <div className="invoice-item-left">
+                <div
+                  className="invoice-item-avatar"
+                  style={{ background: "#fef3c7" }}
+                >
+                  <Bell size={16} style={{ color: "#f59e0b" }} />
+                </div>
+                <div>
+                  <div className="invoice-item-name">{r.tenant_name}</div>
+                  <div className="invoice-item-meta">
+                    <Phone size={12} />
+                    {r.phone_number}
+                    <span className="dot">•</span>
+                    <Calendar size={12} />
+                    {r.days_overdue} days overdue
+                  </div>
                 </div>
               </div>
-              <button
-                className="btn-whatsapp"
-                style={{ padding: "6px 10px", fontSize: 12 }}
-                onClick={() => sendReminder(r)}
-                disabled={sendingId === r.invoice_id}
-              >
-                {sendingId === r.invoice_id ? "..." : "Send"}
-              </button>
+              <div className="invoice-item-right">
+                <div className="invoice-item-amount overdue-amount">
+                  ৳{Number(r.amount_due).toLocaleString()}
+                </div>
+                <button
+                  className="btn-send-reminder"
+                  onClick={() => sendReminder(r)}
+                  disabled={sendingId === r.invoice_id}
+                >
+                  {sendingId === r.invoice_id ? (
+                    <Loader2 size={16} className="spin" />
+                  ) : (
+                    <Send size={16} />
+                  )}
+                  {sendingId === r.invoice_id ? "Sending..." : "Send"}
+                </button>
+              </div>
             </div>
           ))}
         </div>

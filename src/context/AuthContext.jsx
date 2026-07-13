@@ -35,7 +35,7 @@ export function AuthProvider({ children }) {
       console.error("Failed to load owner profile:", error.message);
       setProfile(null);
     } else {
-      console.log("Profile loaded:", data); // Debug log
+      // console.log("Profile loaded:", data);
       setProfile(data);
     }
   }
@@ -57,11 +57,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Debug what's in the profile
-  console.log("Auth Context - Profile:", profile);
-  console.log(
-    "Auth Context - isSuperAdmin:",
-    profile?.roles?.name === "super_admin",
-  );
+  // console.log("Auth Context - Profile:", profile);
+  // console.log(
+  //   "Auth Context - isSuperAdmin:",
+  //   profile?.roles?.name === "super_admin",
+  // );
 
   const value = {
     session,
