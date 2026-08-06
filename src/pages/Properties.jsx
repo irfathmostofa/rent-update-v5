@@ -623,13 +623,13 @@ export default function Properties() {
   function getStatusIconAndColor(status) {
     switch (status) {
       case "available":
-        return { icon: CheckCircle, color: "#22c55e", bg: "#dcfce7" };
+        return { icon: CheckCircle, color: "var(--chip-green-fg)", bg: "var(--chip-green-bg)" };
       case "occupied":
-        return { icon: XCircle, color: "#ef4444", bg: "#fee2e2" };
+        return { icon: XCircle, color: "var(--chip-red-fg)", bg: "var(--chip-red-bg)" };
       case "partial":
-        return { icon: Clock, color: "#f59e0b", bg: "#fef3c7" };
+        return { icon: Clock, color: "var(--chip-yellow-fg)", bg: "var(--chip-yellow-bg)" };
       default:
-        return { icon: Clock, color: "#9ca3af", bg: "#f3f4f6" };
+        return { icon: Clock, color: "var(--chip-gray-fg)", bg: "var(--chip-gray-bg)" };
     }
   }
 

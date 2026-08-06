@@ -122,6 +122,21 @@ function ToastViewport({ toasts, onDismiss }) {
           animation: toast-in 0.25s ease-out;
         }
 
+        html.dark .toast {
+          background: #1e293b;
+          color: #f1f5f9;
+          box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
+        }
+
+        html.dark .toast-close {
+          color: #94a3b8;
+        }
+
+        html.dark .toast-close:hover {
+          background: #334155;
+          color: #e2e8f0;
+        }
+
         @keyframes toast-in {
           from { opacity: 0; transform: translateY(-8px); }
           to { opacity: 1; transform: translateY(0); }

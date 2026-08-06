@@ -641,26 +641,26 @@ export default function Messages() {
   function getStatusColor(status) {
     switch (status) {
       case "sent":
-        return "#22c55e";
+        return "var(--chip-green-fg)";
       case "failed":
-        return "#ef4444";
+        return "var(--chip-red-fg)";
       case "pending":
-        return "#f59e0b";
+        return "var(--chip-yellow-fg)";
       default:
-        return "#6b7280";
+        return "var(--chip-gray-fg)";
     }
   }
 
   function getStatusBg(status) {
     switch (status) {
       case "sent":
-        return "#dcfce7";
+        return "var(--chip-green-bg)";
       case "failed":
-        return "#fee2e2";
+        return "var(--chip-red-bg)";
       case "pending":
-        return "#fef3c7";
+        return "var(--chip-yellow-bg)";
       default:
-        return "#f3f4f6";
+        return "var(--chip-gray-bg)";
     }
   }
 

@@ -25,6 +25,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
+import { getInitialTheme, applyTheme, toggleTheme, readStoredTheme } from "../lib/theme";
 
 export default function DashboardLayout() {
   const { profile, signOut, isSuperAdmin, user } = useAuth();
@@ -32,15 +33,7 @@ export default function DashboardLayout() {
   const location = useLocation();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    const stored = localStorage.getItem("theme");
-    if (stored === "dark") return true;
-    if (stored === "light") return false;
-    return (
-      window.matchMedia &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches
-    );
-  });
+  const [isDarkMode, setIsDarkMode] = useState(() => getInitialTheme() === "dark");
   const [isFabOpen, setIsFabOpen] = useState(false);
   const dropdownRef = useRef(null);
 
@@ -62,11 +55,7 @@ export default function DashboardLayout() {
 
   // Toggle dark mode
   useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    applyTheme(isDarkMode ? "dark" : "light");
   }, [isDarkMode]);
 
   // Follow the OS theme live if the user hasn't explicitly picked one here
@@ -74,7 +63,7 @@ export default function DashboardLayout() {
     if (!window.matchMedia) return;
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     function handleSystemThemeChange(e) {
-      if (!localStorage.getItem("theme")) {
+      if (!readStoredTheme()) {
         setIsDarkMode(e.matches);
       }
     }
@@ -83,11 +72,8 @@ export default function DashboardLayout() {
   }, []);
 
   function handleThemeToggle() {
-    setIsDarkMode((prev) => {
-      const next = !prev;
-      localStorage.setItem("theme", next ? "dark" : "light");
-      return next;
-    });
+    const next = toggleTheme();
+    setIsDarkMode(next === "dark");
   }
 
   // Close FAB + More sheet on route change
@@ -973,6 +959,12 @@ export default function DashboardLayout() {
           display: flex;
           flex-direction: column;
           align-items: flex-end;
+        }
+
+        @media (min-width: 1025px) {
+          .fab-wrap {
+            display: none;
+          }
         }
 
         .fab-actions {

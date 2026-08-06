@@ -2,6 +2,7 @@
    THEME VARIABLES
    ============================================ */
 :root {
+  color-scheme: light;
   --bg-primary: #f8fafc;
   --bg-secondary: #ffffff;
   --bg-sidebar: #111827;
@@ -22,6 +23,26 @@
   --transition: all 0.2s ease;
   --sidebar-width: 260px;
   --header-height: 64px;
+
+  /* status chip palette (light) */
+  --chip-blue-bg: #dbeafe;
+  --chip-blue-fg: #1d4ed8;
+  --chip-green-bg: #dcfce7;
+  --chip-green-fg: #15803d;
+  --chip-yellow-bg: #fef3c7;
+  --chip-yellow-fg: #b45309;
+  --chip-red-bg: #fee2e2;
+  --chip-red-fg: #b91c1c;
+  --chip-purple-bg: #ede9fe;
+  --chip-purple-fg: #7e22ce;
+  --chip-indigo-bg: #e0e7ff;
+  --chip-indigo-fg: #4338ca;
+  --chip-gray-bg: #f3f4f6;
+  --chip-gray-fg: #4b5563;
+  --chip-teal-bg: #ccfbf1;
+  --chip-teal-fg: #0f766e;
+  --chip-orange-bg: #ffedd5;
+  --chip-orange-fg: #c2410c;
 }
 
 /* Dark theme — applied when <html class="dark"> is set by DashboardLayout
@@ -30,6 +51,7 @@
    everything below this line is a safety net for the many components in
    this stylesheet that use hardcoded white/gray/dark-text colors instead. */
 html.dark {
+  color-scheme: dark;
   --bg-primary: #0f172a;
   --bg-secondary: #1e293b;
   --bg-sidebar: #0b1220;
@@ -45,6 +67,26 @@ html.dark {
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+
+  /* status chip palette (dark) */
+  --chip-blue-bg: rgba(37, 99, 235, 0.2);
+  --chip-blue-fg: #93c5fd;
+  --chip-green-bg: rgba(34, 197, 94, 0.2);
+  --chip-green-fg: #86efac;
+  --chip-yellow-bg: rgba(245, 158, 11, 0.2);
+  --chip-yellow-fg: #fcd34d;
+  --chip-red-bg: rgba(239, 68, 68, 0.2);
+  --chip-red-fg: #fca5a5;
+  --chip-purple-bg: rgba(168, 85, 247, 0.2);
+  --chip-purple-fg: #d8b4fe;
+  --chip-indigo-bg: rgba(99, 102, 241, 0.2);
+  --chip-indigo-fg: #a5b4fc;
+  --chip-gray-bg: rgba(148, 163, 184, 0.15);
+  --chip-gray-fg: #cbd5e1;
+  --chip-teal-bg: rgba(45, 212, 191, 0.2);
+  --chip-teal-fg: #5eead4;
+  --chip-orange-bg: rgba(249, 115, 22, 0.2);
+  --chip-orange-fg: #fdba74;
 }
 
 html.dark body {
@@ -2190,8 +2232,8 @@ button {
     gap: 6px;
   }
   html.dark .profile-btn {
-    border: 1px solid #33415500;
-    background: #0f172a00;
+    border-color: var(--border-color);
+    background: var(--bg-secondary);
   }
 }
 
@@ -3563,6 +3605,8 @@ button {
 
   .page-actions {
     width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 
   .date-display {
@@ -4050,7 +4094,7 @@ button {
 
 /* ---- Mobile ---- */
 @media (max-width: 640px) {
-  .summary-grid {
+  .overdue-page .summary-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
   }
@@ -5019,7 +5063,7 @@ button {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-x: auto;
   box-shadow: var(--shadow-sm);
 }
 
@@ -5201,5 +5245,447 @@ button {
   .data-table .cell-actions {
     justify-content: flex-end;
     width: 100%;
+  }
+}
+
+/* ============================================
+   ADMIN DASHBOARD CONTROLS
+   ============================================ */
+.admin-controls {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  flex: 1;
+  min-width: 220px;
+  transition: var(--transition);
+}
+
+.search-box:focus-within {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.search-box input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 10px 8px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.filter-dropdown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 0 12px;
+  color: var(--text-secondary);
+}
+
+.filter-dropdown select {
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 10px 4px;
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.owners-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .search-box {
+    min-width: 100%;
+  }
+
+  .filter-dropdown {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .filter-dropdown select {
+    flex: 1;
+  }
+}
+
+/* ============================================
+   CONSOLIDATED DARK MODE OVERRIDES
+   Buttons / panels / chips that hardcoded light
+   colors in the base stylesheet.
+   ============================================ */
+
+/* ---- Buttons ---- */
+html.dark .btn-secondary {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-color: var(--border-color);
+}
+html.dark .btn-secondary:hover {
+  background: #334155;
+}
+
+html.dark .btn-refresh {
+  background: var(--bg-secondary);
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+html.dark .btn-refresh:hover {
+  background: #334155;
+  color: var(--text-primary);
+}
+
+html.dark .btn-icon:hover {
+  background: #334155;
+  color: var(--text-primary);
+}
+html.dark .btn-icon.danger:hover {
+  background: rgba(239, 68, 68, 0.15);
+}
+
+html.dark .btn-edit,
+html.dark .btn-pay,
+html.dark .btn-use,
+html.dark .btn-view {
+  background: var(--chip-blue-bg);
+  color: var(--chip-blue-fg);
+}
+html.dark .btn-edit:hover,
+html.dark .btn-pay:hover,
+html.dark .btn-use:hover,
+html.dark .btn-view:hover {
+  background: rgba(37, 99, 235, 0.35);
+}
+
+html.dark .btn-generate {
+  background: var(--chip-green-bg);
+  color: var(--chip-green-fg);
+}
+html.dark .btn-generate:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.35);
+}
+
+html.dark .btn-cancel {
+  background: var(--chip-gray-bg);
+  color: var(--text-secondary);
+}
+html.dark .btn-cancel:hover {
+  background: #334155;
+  color: var(--text-primary);
+}
+
+html.dark .btn-end {
+  background: var(--chip-yellow-bg);
+  color: var(--chip-yellow-fg);
+}
+html.dark .btn-end:hover {
+  background: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .btn-expand:hover {
+  color: var(--text-primary);
+}
+
+html.dark .expand-btn:hover,
+html.dark .action-menu-btn:hover {
+  background: #334155;
+  color: var(--text-primary);
+}
+
+html.dark .btn-regenerate {
+  background: var(--chip-indigo-bg);
+  color: var(--chip-indigo-fg);
+}
+html.dark .btn-regenerate:hover {
+  background: rgba(99, 102, 241, 0.35);
+}
+
+/* ---- Filters / search surfaces ---- */
+html.dark .filter-toggle:hover {
+  background: var(--bg-primary);
+}
+
+html.dark .clear-filters {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: var(--danger);
+}
+html.dark .clear-filters:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+html.dark .filter-options button:hover {
+  background: #334155;
+  color: var(--text-primary);
+}
+
+html.dark .filter-panel-small .filter-group input,
+html.dark .filter-panel-small .filter-group select {
+  border-color: var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+/* ---- Chips / tags ---- */
+html.dark .chip {
+  border-color: var(--border-color);
+}
+html.dark .chip:hover {
+  background: #334155;
+}
+
+/* ---- Text legibility fixes ---- */
+html.dark .empty-state h3,
+html.dark .invoice-item .period {
+  color: var(--text-secondary);
+}
+
+html.dark .rental-details h5,
+html.dark .tenant-details h5,
+html.dark .invoice-summary h5,
+html.dark .room-details strong {
+  color: var(--text-secondary);
+}
+
+html.dark .dropdown-item.signout:hover {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--danger);
+}
+
+/* ---- Error / success messages keep their intent ---- */
+html.dark .error-text,
+html.dark .error-message {
+  color: var(--danger);
+  background: rgba(220, 38, 38, 0.15);
+}
+html.dark .success-message {
+  color: var(--success);
+  background: rgba(34, 197, 94, 0.15);
+}
+
+/* ---- Status pastel chips ---- */
+html.dark .stat-icon.blue,
+html.dark .stat-icon.total,
+html.dark .summary-card.total .summary-icon {
+  background: var(--chip-blue-bg);
+  color: var(--chip-blue-fg);
+}
+html.dark .stat-icon.green,
+html.dark .stat-icon.active,
+html.dark .summary-card.paid .summary-icon {
+  background: var(--chip-green-bg);
+  color: var(--chip-green-fg);
+}
+html.dark .stat-icon.purple {
+  background: var(--chip-purple-bg);
+  color: var(--chip-purple-fg);
+}
+html.dark .stat-icon.gold,
+html.dark .stat-icon.pending,
+html.dark .stat-icon.hold,
+html.dark .summary-card.unpaid .summary-icon {
+  background: var(--chip-yellow-bg);
+  color: var(--chip-yellow-fg);
+}
+html.dark .stat-icon.red,
+html.dark .stat-icon.terminated,
+html.dark .summary-card.overdue .summary-icon {
+  background: var(--chip-red-bg);
+  color: var(--chip-red-fg);
+}
+html.dark .stat-icon.teal {
+  background: var(--chip-teal-bg);
+  color: var(--chip-teal-fg);
+}
+html.dark .stat-icon.cyan {
+  background: rgba(8, 145, 178, 0.2);
+  color: #67e8f9;
+}
+html.dark .stat-icon.indigo,
+html.dark .summary-card.revenue .summary-icon {
+  background: var(--chip-indigo-bg);
+  color: var(--chip-indigo-fg);
+}
+
+html.dark .summary-icon.red {
+  background: var(--chip-red-bg);
+  color: var(--chip-red-fg);
+}
+html.dark .summary-icon.orange {
+  background: var(--chip-orange-bg);
+  color: var(--chip-orange-fg);
+}
+html.dark .summary-icon.yellow {
+  background: var(--chip-yellow-bg);
+  color: var(--chip-yellow-fg);
+}
+html.dark .summary-icon.blue {
+  background: var(--chip-blue-bg);
+  color: var(--chip-blue-fg);
+}
+
+/* ---- Badges ---- */
+html.dark .badge-success {
+  background: var(--chip-green-bg);
+  color: var(--chip-green-fg);
+}
+html.dark .badge-warning {
+  background: var(--chip-yellow-bg);
+  color: var(--chip-yellow-fg);
+}
+html.dark .badge-danger {
+  background: var(--chip-red-bg);
+  color: var(--chip-red-fg);
+}
+
+html.dark .room-badge {
+  background: var(--chip-blue-bg);
+  color: var(--chip-blue-fg);
+}
+html.dark .room-status.available {
+  background: var(--chip-green-bg);
+  color: var(--chip-green-fg);
+}
+html.dark .room-status.occupied {
+  background: var(--chip-red-bg);
+  color: var(--chip-red-fg);
+}
+
+html.dark .template-badge.reminder,
+html.dark .template-badge.invoice {
+  background: var(--chip-blue-bg);
+  color: var(--chip-blue-fg);
+}
+html.dark .template-badge.overdue {
+  background: var(--chip-red-bg);
+  color: var(--chip-red-fg);
+}
+html.dark .template-badge.welcome {
+  background: var(--chip-green-bg);
+  color: var(--chip-green-fg);
+}
+html.dark .template-badge.custom {
+  background: var(--chip-gray-bg);
+  color: var(--chip-gray-fg);
+}
+
+html.dark .invoice-item-avatar {
+  background: var(--chip-blue-bg);
+  color: var(--chip-blue-fg);
+}
+
+html.dark .days-badge {
+  background: var(--chip-gray-bg);
+  color: var(--chip-gray-fg);
+}
+
+html.dark .payment-status {
+  background: var(--chip-green-bg);
+  color: var(--chip-green-fg);
+}
+html.dark .payment-status.urgent {
+  background: var(--chip-red-bg);
+  color: var(--chip-red-fg);
+}
+
+html.dark .activity-icon {
+  background: var(--chip-gray-bg);
+}
+html.dark .text-green-600 {
+  color: var(--chip-green-fg) !important;
+}
+html.dark .text-yellow-600 {
+  color: var(--chip-yellow-fg) !important;
+}
+html.dark .text-blue-600 {
+  color: var(--chip-blue-fg) !important;
+}
+
+/* ---- Misc surfaces ---- */
+html.dark .activity-item,
+html.dark .payment-item {
+  border-bottom-color: var(--border-color);
+}
+
+html.dark .loading-spinner,
+html.dark .loader {
+  border-top-color: var(--text-muted);
+}
+
+html.dark .modal-body::-webkit-scrollbar-track {
+  background: #1e293b;
+}
+html.dark .modal-body::-webkit-scrollbar-thumb {
+  background: #475569;
+}
+html.dark .modal-body::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+html.dark .modal-loading .loader {
+  border-top-color: var(--accent-color);
+}
+
+html.dark .property-type-badge {
+  background: var(--chip-gray-bg);
+  color: var(--chip-gray-fg);
+}
+
+/* ---- Auth page in dark mode ---- */
+html.dark .auth-card label {
+  color: var(--text-secondary);
+}
+html.dark .auth-card input {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+html.dark .auth-link a {
+  color: var(--accent-color);
+}
+
+/* ============================================
+   VERY SMALL SCREENS (<=360px)
+   ============================================ */
+@media (max-width: 360px) {
+  .action-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .stat-info h3,
+  .summary-value {
+    white-space: normal;
+    overflow: visible;
+  }
+
+  .page-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .page-actions button,
+  .page-actions .btn-primary {
+    width: 100%;
+    justify-content: center;
   }
 }

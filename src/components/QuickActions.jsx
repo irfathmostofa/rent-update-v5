@@ -78,24 +78,24 @@ export default function QuickActions({ onDataChanged }) {
       id: "payment",
       label: "Submit Payment",
       icon: CreditCard,
-      color: "#22c55e",
-      bgColor: "#dcfce7",
+      color: "var(--chip-green-fg)",
+      bgColor: "var(--chip-green-bg)",
       description: "Record a payment against an invoice",
     },
     {
       id: "regenerate",
       label: "Regenerate Invoice",
       icon: RefreshCw,
-      color: "#4f46e5",
-      bgColor: "#e0e7ff",
+      color: "var(--chip-indigo-fg)",
+      bgColor: "var(--chip-indigo-bg)",
       description: "Generate next month's invoice",
     },
     {
       id: "reminder",
       label: "Send Reminder",
       icon: Send,
-      color: "#f59e0b",
-      bgColor: "#fef3c7",
+      color: "var(--chip-yellow-fg)",
+      bgColor: "var(--chip-yellow-bg)",
       description: "Send WhatsApp reminders",
     },
   ];
@@ -631,9 +631,9 @@ function InvoiceRegenerateModal({
               <div className="invoice-item-left">
                 <div
                   className="invoice-item-avatar"
-                  style={{ background: "#e0e7ff" }}
+                  style={{ background: "var(--chip-indigo-bg)" }}
                 >
-                  <FileText size={16} style={{ color: "#4f46e5" }} />
+                  <FileText size={16} style={{ color: "var(--chip-indigo-fg)" }} />
                 </div>
                 <div>
                   <div className="invoice-item-name">
@@ -832,9 +832,9 @@ function ReminderSenderModal({
               <div className="invoice-item-left">
                 <div
                   className="invoice-item-avatar"
-                  style={{ background: "#fef3c7" }}
+                  style={{ background: "var(--chip-yellow-bg)" }}
                 >
-                  <Bell size={16} style={{ color: "#f59e0b" }} />
+                  <Bell size={16} style={{ color: "var(--chip-yellow-fg)" }} />
                 </div>
                 <div>
                   <div className="invoice-item-name">{r.tenant_name}</div>

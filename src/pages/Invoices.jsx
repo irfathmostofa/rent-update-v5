@@ -201,16 +201,16 @@ export default function Invoices() {
     if (invoice.is_paid) {
       return {
         label: "Paid",
-        color: "#22c55e",
-        bg: "#dcfce7",
+        color: "var(--chip-green-fg)",
+        bg: "var(--chip-green-bg)",
         icon: CheckCircle,
       };
     }
     if (new Date(invoice.due_date) < new Date()) {
       return {
         label: "Overdue",
-        color: "#dc2626",
-        bg: "#fee2e2",
+        color: "var(--chip-red-fg)",
+        bg: "var(--chip-red-bg)",
         icon: AlertCircle,
       };
     }
@@ -220,12 +220,12 @@ export default function Invoices() {
     if (daysUntilDue <= 3) {
       return {
         label: "Due Soon",
-        color: "#f59e0b",
-        bg: "#fef3c7",
+        color: "var(--chip-yellow-fg)",
+        bg: "var(--chip-yellow-bg)",
         icon: Clock,
       };
     }
-    return { label: "Pending", color: "#6b7280", bg: "#f3f4f6", icon: XCircle };
+    return { label: "Pending", color: "var(--chip-gray-fg)", bg: "var(--chip-gray-bg)", icon: XCircle };
   }
 
   // Check if next invoice already exists for this rental

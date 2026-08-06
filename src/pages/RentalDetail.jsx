@@ -133,16 +133,16 @@ export default function RentalDetail() {
 
   function getInvoiceStatus(invoice) {
     if (invoice.is_paid) {
-      return { label: "Paid", color: "#16a34a", bg: "#dcfce7", icon: CheckCircle };
+      return { label: "Paid", color: "var(--chip-green-fg)", bg: "var(--chip-green-bg)", icon: CheckCircle };
     }
     const paid = totalPaid(invoice);
     if (paid > 0) {
-      return { label: "Partial", color: "#d97706", bg: "#fef3c7", icon: Clock };
+      return { label: "Partial", color: "var(--chip-yellow-fg)", bg: "var(--chip-yellow-bg)", icon: Clock };
     }
     if (new Date(invoice.due_date) < new Date()) {
-      return { label: "Overdue", color: "#dc2626", bg: "#fee2e2", icon: AlertCircle };
+      return { label: "Overdue", color: "var(--chip-red-fg)", bg: "var(--chip-red-bg)", icon: AlertCircle };
     }
-    return { label: "Due", color: "#6b7280", bg: "#f3f4f6", icon: XCircle };
+    return { label: "Due", color: "var(--chip-gray-fg)", bg: "var(--chip-gray-bg)", icon: XCircle };
   }
 
   async function recordPayment(invoice) {
@@ -738,6 +738,40 @@ export default function RentalDetail() {
           background: #fee2e2;
           padding: 12px 16px;
           border-radius: 8px;
+        }
+
+        .dark .status-pill.active {
+          background: var(--chip-green-bg);
+          color: var(--chip-green-fg);
+        }
+        .dark .status-pill.ended {
+          background: var(--chip-gray-bg);
+          color: var(--chip-gray-fg);
+        }
+        .dark .summary-card .value {
+          color: var(--text-primary);
+        }
+        .dark .invoice-history-amounts {
+          color: var(--text-secondary);
+        }
+        .dark .invoice-history-amounts .danger {
+          color: var(--danger);
+        }
+        .dark .payment-row {
+          color: var(--text-secondary);
+        }
+        .dark .payment-list {
+          border-top-color: var(--border-color);
+        }
+        .dark .pay-form input,
+        .dark .pay-form select {
+          background: var(--bg-primary);
+          color: var(--text-primary);
+          border-color: var(--border-color);
+        }
+        .dark .error-banner {
+          color: var(--danger);
+          background: var(--chip-red-bg);
         }
 
         @media (max-width: 640px) {

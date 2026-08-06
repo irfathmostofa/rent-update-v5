@@ -196,11 +196,11 @@ export default function Overdue() {
   }, [rows, searchTerm, filterDays]);
 
   function getSeverity(days) {
-    if (days <= 7) return { label: "Mild", color: "#f59e0b", bg: "#fef3c7" };
+    if (days <= 7) return { label: "Mild", color: "var(--chip-yellow-fg)", bg: "var(--chip-yellow-bg)" };
     if (days <= 15)
-      return { label: "Moderate", color: "#f97316", bg: "#ffedd5" };
-    if (days <= 30) return { label: "Severe", color: "#ef4444", bg: "#fee2e2" };
-    return { label: "Critical", color: "#dc2626", bg: "#fef2f2" };
+      return { label: "Moderate", color: "var(--chip-orange-fg)", bg: "var(--chip-orange-bg)" };
+    if (days <= 30) return { label: "Severe", color: "var(--chip-red-fg)", bg: "var(--chip-red-bg)" };
+    return { label: "Critical", color: "var(--chip-red-fg)", bg: "var(--chip-red-bg)" };
   }
 
   function clearFilters() {
