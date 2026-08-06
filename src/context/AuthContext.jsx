@@ -35,7 +35,6 @@ export function AuthProvider({ children }) {
       console.error("Failed to load owner profile:", error.message);
       setProfile(null);
     } else {
-      // console.log("Profile loaded:", data);
       setProfile(data);
     }
   }
@@ -56,23 +55,11 @@ export function AuthProvider({ children }) {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  // Debug what's in the profile
-  // console.log("Auth Context - Profile:", profile);
-  // console.log(
-  //   "Auth Context - isSuperAdmin:",
-  //   profile?.roles?.name === "super_admin",
-  // );
-
   const value = {
     session,
     user: session?.user ?? null,
     profile,
-    // Option 1: Check by role name (if you have the roles joined)
     isSuperAdmin: profile?.roles?.name === "super_admin",
-    // Option 2: Check by role_id (more reliable)
-    // isSuperAdmin: profile?.role_id === 1,
-    // Option 3: Check both (most robust)
-    // isSuperAdmin: profile?.role_id === 1 || profile?.roles?.name === 'super_admin',
     accountStatus: profile?.account_status?.name,
     loading,
     refreshProfile: () => loadProfile(session?.user?.id),
